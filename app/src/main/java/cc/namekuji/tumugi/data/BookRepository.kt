@@ -60,6 +60,10 @@ class BookRepository(
     }
 
     suspend fun deleteFolder(folder: Folder) = withContext(Dispatchers.IO) {
+        val booksInFolder = bookDao.getAllBooksDirect().filter { it.folderId == folder.id }
+        for (b in booksInFolder) {
+            deleteBook(b)
+        }
         bookDao.deleteBooksInFolder(folder.id)
         folderDao.delete(folder)
     }
@@ -149,20 +153,39 @@ class BookRepository(
             val settings = getAppSettingsDirect() ?: return@withContext Result.failure(Exception("Settings not loaded"))
             val sourceFolderUris = settings.bookSourceFolderUris
             if (sourceFolderUris.isEmpty()) {
+                cleanupMissingBooks(scannedSourceFolders = false)
                 scanProgress.value = null
                 return@withContext Result.success(0)
             }
 
+            val foundSourceUris = mutableSetOf<String>()
+            val foundFolderIds = mutableSetOf<String>()
             var totalImported = 0
+
             for (uriString in sourceFolderUris) {
                 val treeUri = Uri.parse(uriString)
-                val rootDoc = DocumentFile.fromTreeUri(context, treeUri) ?: continue
+                val rootDoc = try {
+                    DocumentFile.fromTreeUri(context, treeUri)
+                } catch (e: Exception) {
+                    null
+                } ?: continue
+
+                if (!rootDoc.exists()) continue
+
                 scanProgress.value = "フォルダ「${rootDoc.name ?: "ルート"}」をスキャン中..."
-                val count = scanDirectoryRecursively(rootDoc, null) { currentDir ->
-                    scanProgress.value = "フォルダ「${currentDir.name}」をスキャン中..."
+                val count = scanDirectoryRecursively(rootDoc, null, foundSourceUris, foundFolderIds) { currentDir ->
+                    scanProgress.value = "フォルダ「${currentDir.name ?: "不明"}」をスキャン中..."
                 }
                 totalImported += count
             }
+
+            // スキャン対象フォルダ内に存在しなくなった本のクリーンアップ
+            cleanupMissingBooks(foundSourceUris, scannedSourceFolders = true)
+
+            // 空になった自動同期フォルダのクリーンアップ
+            cleanupEmptyFolders()
+
+            ensureCoversExtracted()
             scanProgress.value = null
             Result.success(totalImported)
         } catch (e: Exception) {
@@ -174,6 +197,8 @@ class BookRepository(
     private suspend fun scanDirectoryRecursively(
         dir: DocumentFile,
         dbParentFolderId: String?,
+        foundSourceUris: MutableSet<String>,
+        foundFolderIds: MutableSet<String>,
         onProgress: suspend (DocumentFile) -> Unit
     ): Int {
         onProgress(dir)
@@ -198,25 +223,37 @@ class BookRepository(
                     dbFolder = folder
                 }
                 
+                foundFolderIds.add(dbFolder.id)
                 // サブフォルダを再帰スキャン
-                importedCount += scanDirectoryRecursively(file, dbFolder.id, onProgress)
+                importedCount += scanDirectoryRecursively(file, dbFolder.id, foundSourceUris, foundFolderIds, onProgress)
             } else if (file.isFile) {
                 val name = file.name?.lowercase() ?: continue
                 if (name.endsWith(".epub") || name.endsWith(".cbz")) {
                     val sourceUriStr = file.uri.toString()
+                    foundSourceUris.add(sourceUriStr)
                     val existingBook = bookDao.getBookBySourceUri(sourceUriStr)
                     
                     if (existingBook != null) {
-                        // 既にインポートされている場合、フォルダ関係を最新に更新
-                        // タイトルがUUID形式で保存されている場合はファイル名から取得したタイトルで更新する
-                        val originalTitle = file.name?.let { File(it).nameWithoutExtension }
-                        val isUuidTitle = existingBook.title.length == 36 && existingBook.title.contains("-")
-                        if (existingBook.folderId != dbParentFolderId || (isUuidTitle && originalTitle != null)) {
-                            val updatedBook = existingBook.copy(
-                                folderId = dbParentFolderId,
-                                title = if (isUuidTitle && originalTitle != null) originalTitle else existingBook.title
-                            )
-                            bookDao.insert(updatedBook)
+                        val internalFileExists = File(existingBook.filePath).exists()
+                        if (!internalFileExists) {
+                            // 内部ファイルが存在しない場合は再インポート
+                            deleteBook(existingBook)
+                            val result = importBook(file.uri, dbParentFolderId, sourceUriStr)
+                            if (result.isSuccess) {
+                                importedCount++
+                            }
+                        } else {
+                            // 既にインポートされている場合、フォルダ関係を最新に更新
+                            // タイトルがUUID形式で保存されている場合はファイル名から取得したタイトルで更新する
+                            val originalTitle = file.name?.let { File(it).nameWithoutExtension }
+                            val isUuidTitle = existingBook.title.length == 36 && existingBook.title.contains("-")
+                            if (existingBook.folderId != dbParentFolderId || (isUuidTitle && originalTitle != null)) {
+                                val updatedBook = existingBook.copy(
+                                    folderId = dbParentFolderId,
+                                    title = if (isUuidTitle && originalTitle != null) originalTitle else existingBook.title
+                                )
+                                bookDao.insert(updatedBook)
+                            }
                         }
                     } else {
                         // 新規インポート
@@ -229,6 +266,76 @@ class BookRepository(
             }
         }
         return importedCount
+    }
+
+    suspend fun cleanupMissingBooks(
+        foundSourceUris: Set<String> = emptySet(),
+        scannedSourceFolders: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        try {
+            val allBooks = bookDao.getAllBooksDirect()
+            for (book in allBooks) {
+                var shouldDelete = false
+                
+                if (book.sourceUri != null) {
+                    if (scannedSourceFolders) {
+                        // フォルダスキャン時：検出されたURIセットに含まれない場合
+                        if (!foundSourceUris.contains(book.sourceUri)) {
+                            val exists = try {
+                                DocumentFile.fromSingleUri(context, Uri.parse(book.sourceUri))?.exists() == true
+                            } catch (e: Exception) {
+                                false
+                            }
+                            if (!exists) {
+                                shouldDelete = true
+                            }
+                        }
+                    } else {
+                        // 整合性チェック時：URIのファイル実体が存在せず、内部ファイルもない場合
+                        val exists = try {
+                            DocumentFile.fromSingleUri(context, Uri.parse(book.sourceUri))?.exists() == true
+                        } catch (e: Exception) {
+                            false
+                        }
+                        if (!exists && !File(book.filePath).exists()) {
+                            shouldDelete = true
+                        }
+                    }
+                } else {
+                    // sourceUriなし（手動直接インポート）：内部ファイルが存在しない場合
+                    if (!File(book.filePath).exists()) {
+                        shouldDelete = true
+                    }
+                }
+
+                if (shouldDelete) {
+                    deleteBook(book)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun cleanupEmptyFolders() = withContext(Dispatchers.IO) {
+        try {
+            var changed = true
+            while (changed) {
+                changed = false
+                val currentFolders = folderDao.getAllFoldersDirect()
+                val currentBooks = bookDao.getAllBooksDirect()
+                for (folder in currentFolders) {
+                    val hasBooks = currentBooks.any { it.folderId == folder.id }
+                    val hasSubFolders = currentFolders.any { it.parentFolderId == folder.id }
+                    if (!hasBooks && !hasSubFolders) {
+                        folderDao.delete(folder)
+                        changed = true
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     suspend fun importFromFolder(treeUri: Uri, folderId: String?): Result<Int> = withContext(Dispatchers.IO) {
@@ -289,7 +396,30 @@ class BookRepository(
         if (book.formatType == BookFormat.CBZ) {
             CbzParser.clearCache(context, book.id)
         }
+        book.coverImagePath?.let { cPath ->
+            val cFile = File(cPath)
+            if (cFile.exists()) {
+                cFile.delete()
+            }
+        }
+        if (book.sourceUri != null) {
+            try {
+                val doc = DocumentFile.fromSingleUri(context, Uri.parse(book.sourceUri))
+                if (doc != null && doc.exists()) {
+                    doc.delete()
+                }
+            } catch (e: Exception) {
+                // Ignore if read-only or unsupported
+            }
+        }
+        bookDao.deleteBookmarksForBook(book.id)
         bookDao.delete(book)
+
+        val settings = getAppSettingsDirect()
+        if (settings?.lastReadBookId == book.id) {
+            updateAppSettings(settings.copy(lastReadBookId = null))
+            cc.namekuji.tumugi.widget.TumugiWidgetProvider.triggerUpdate(context)
+        }
     }
 
     suspend fun ensureCoversExtracted() = withContext(Dispatchers.IO) {

@@ -61,13 +61,18 @@ fun BookshelfScreen(
     val settings by viewModel.appSettings.collectAsState(initial = AppSettings())
     val currentFolderId by viewModel.currentFolderId.collectAsState()
     val activeFilter by viewModel.formatFilter.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsState()
 
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var folderNameInput by remember { mutableStateOf("") }
 
     // 読書履歴ダイアログ用（長押しで表示）
     var historyDialogBook by remember { mutableStateOf<Book?>(null) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var bookToDelete by remember { mutableStateOf<Book?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.syncLibrary()
+    }
 
     BackHandler(enabled = currentFolderId != null) {
         viewModel.selectFolder(null)
@@ -93,6 +98,25 @@ fun BookshelfScreen(
                         if (currentFolderId != null) {
                             IconButton(onClick = { viewModel.selectFolder(null) }) {
                                 Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "戻る", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        // フォルダ同期ボタン
+                        IconButton(
+                            onClick = { viewModel.syncLibrary() },
+                            enabled = !isSyncing
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Sync,
+                                    contentDescription = "フォルダ同期",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                         // 表示切り替えボタン
@@ -673,8 +697,8 @@ fun BookshelfScreen(
                         // Delete button
                         OutlinedButton(
                             onClick = {
+                                bookToDelete = book
                                 onDismiss()
-                                showDeleteConfirm = true
                             },
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier.weight(1f).height(36.dp),
@@ -693,8 +717,34 @@ fun BookshelfScreen(
     }
 
     // ─── 削除確認ダイアログ ───
-    if (showDeleteConfirm && historyDialogBook == null) {
-        // historyDialogBook はすでに null になっているため書籍を別に保持する必要がある
+    if (bookToDelete != null) {
+        val targetBook = bookToDelete!!
+        AlertDialog(
+            onDismissRequest = { bookToDelete = null },
+            title = { Text("本棚から削除", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("「${targetBook.title}」を本棚から削除しますか？\n\n※端末内のファイルおよび読書履歴・しおりも削除されます。")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteBook(targetBook)
+                        bookToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("削除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bookToDelete = null }) {
+                    Text("キャンセル")
+                }
+            }
+        )
     }
 
     // フォルダ作成ダイアログ

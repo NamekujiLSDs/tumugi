@@ -27,9 +27,11 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
 
     val formatFilter = MutableStateFlow("all")
 
+    val isSyncing = MutableStateFlow(false)
+
     init {
         viewModelScope.launch {
-            repository.ensureCoversExtracted()
+            syncLibrary()
             val startup = repository.getAppSettingsDirect()?.startupScreen
             if (startup != null) {
                 when (startup) {
@@ -37,6 +39,14 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
                     "BOOKSHELF_CBZ" -> formatFilter.value = "cbz"
                 }
             }
+        }
+    }
+
+    fun syncLibrary() {
+        viewModelScope.launch {
+            isSyncing.value = true
+            repository.scanFolders()
+            isSyncing.value = false
         }
     }
 
