@@ -9,7 +9,12 @@ val ModernDarkCard = Color(0xFF262629)
 val ModernDarkLine = Color(0xFF38383C)
 val ModernTextPrimary = Color(0xFFF2F2F7)
 val ModernTextSecondary = Color(0xFF8E8E93)
-val ModernDanger = Color(0xFFDC2626)
+// Danger / Error Colors (Refined for Dark and Light to prevent glaring red in Dark Mode)
+val ModernDangerLight = Color(0xFFDC2626)          // Vivid red for light backgrounds
+val ModernDangerDark = Color(0xFFF87171)           // Soft coral/rose for dark mode accents
+val ModernDangerContainerDark = Color(0xFF3F1D20)  // Deep muted crimson container for dark mode
+val ModernDangerOnContainerDark = Color(0xFFFCA5A5) // Soft light rose for dark mode button text
+val ModernDanger = ModernDangerDark
 
 // Default Modern Accent (Clean Blue)
 val ModernBlue = Color(0xFF3B82F6)
@@ -26,7 +31,7 @@ val TumugiCardDark = ModernDarkCard
 val TumugiLineDark = ModernDarkLine
 val TumugiTextLight = ModernTextPrimary
 val TumugiMuted = ModernTextSecondary
-val TumugiDanger = ModernDanger
+val TumugiDanger = ModernDangerDark
 
 // Modern Calm Book Cover Gradients (Sophisticated Muted Tones)
 val CoverGrad1Start = Color(0xFF23272F)

@@ -70,10 +70,10 @@ fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boole
             onSurfaceVariant = ModernTextSecondary,
             outline = Color(0xFF27272A),
             outlineVariant = Color(0xFF3F3F46),
-            error = ModernDanger,
-            onError = Color.White,
-            errorContainer = Color(0xFF93000A),
-            onErrorContainer = Color(0xFFFFDAD6)
+            error = ModernDangerDark,
+            onError = Color(0xFF450A0A),
+            errorContainer = ModernDangerContainerDark,
+            onErrorContainer = ModernDangerOnContainerDark
         )
     } else if (isDark) {
         darkColorScheme(
@@ -93,10 +93,10 @@ fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boole
             onSurfaceVariant = ModernTextSecondary,
             outline = ModernDarkLine,
             outlineVariant = Color(0xFF4B5563),
-            error = ModernDanger,
-            onError = Color.White,
-            errorContainer = Color(0xFF93000A),
-            onErrorContainer = Color(0xFFFFDAD6)
+            error = ModernDangerDark,
+            onError = Color(0xFF450A0A),
+            errorContainer = ModernDangerContainerDark,
+            onErrorContainer = ModernDangerOnContainerDark
         )
     } else {
         lightColorScheme(
@@ -116,10 +116,10 @@ fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boole
             onSurfaceVariant = Color(0xFF6B7280),
             outline = Color(0xFFE5E7EB),
             outlineVariant = Color(0xFFD1D5DB),
-            error = ModernDanger,
+            error = ModernDangerLight,
             onError = Color.White,
-            errorContainer = Color(0xFFFFDAD6),
-            onErrorContainer = Color(0xFF410002)
+            errorContainer = Color(0xFFFEE2E2),
+            onErrorContainer = Color(0xFF991B1B)
         )
     }
 }

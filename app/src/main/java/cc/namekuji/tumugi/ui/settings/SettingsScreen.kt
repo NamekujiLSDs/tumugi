@@ -802,8 +802,8 @@ fun SettingsScreen(
 
                         // ── 危険ゾーン (Danger Zone) ──
                         Card(
-                            border = BorderStroke(1.dp, TumugiDanger.copy(alpha = 0.4f)),
-                            colors = CardDefaults.cardColors(containerColor = TumugiDanger.copy(alpha = 0.08f)),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -812,7 +812,7 @@ fun SettingsScreen(
                                     text = "危険な操作 / 本棚の初期化",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TumugiDanger
+                                    color = MaterialTheme.colorScheme.error
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -832,11 +832,11 @@ fun SettingsScreen(
                                         .height(40.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = TumugiDanger,
-                                        contentColor = Color.White
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 ) {
-                                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("本棚を初期化してフル再スキャン", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -854,9 +854,12 @@ fun SettingsScreen(
                                                     showReScanConfirm = false
                                                     syncViewModel.startReScanFromScratch()
                                                 },
-                                                colors = ButtonDefaults.buttonColors(containerColor = TumugiDanger)
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                                )
                                             ) {
-                                                Text("初期化して再スキャン", color = Color.White)
+                                                Text("初期化して再スキャン")
                                             }
                                         },
                                         dismissButton = {
@@ -1216,9 +1219,12 @@ fun SettingsScreen(
                                 Button(
                                     onClick = { viewModel.updateSettings(currentSettings.copy(epubCustomFontUri = null)) },
                                     shape = RectangleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    )
                                 ) {
-                                    Text("解除", color = Color.White)
+                                    Text("解除")
                                 }
                             }
                         }
@@ -1502,9 +1508,12 @@ fun SettingsScreen(
                             Button(
                                 onClick = { showResetStatsConfirm = true },
                                 shape = RectangleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
                             ) {
-                                Text("リセット", color = Color.White)
+                                Text("リセット")
                             }
                         }
 
@@ -1559,9 +1568,12 @@ fun SettingsScreen(
                             Button(
                                 onClick = { showResetConfirm = true },
                                 shape = RectangleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
                             ) {
-                                Text("初期化", color = Color.White)
+                                Text("初期化")
                             }
                         }
 

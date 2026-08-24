@@ -75,9 +75,12 @@ fun HistoryScreen(
                         }
                         showClearDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = TumugiDanger)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
                 ) {
-                    Text("全消去する", color = Color.White)
+                    Text("全消去する")
                 }
             },
             dismissButton = {
@@ -113,7 +116,7 @@ fun HistoryScreen(
                         if (historyBooks.isNotEmpty()) {
                             TextButton(
                                 onClick = { showClearDialog = true },
-                                colors = ButtonDefaults.textButtonColors(contentColor = TumugiDanger)
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
