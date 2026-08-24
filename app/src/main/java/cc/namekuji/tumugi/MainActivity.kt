@@ -64,6 +64,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        cc.namekuji.tumugi.util.NotificationHelper.createNotificationChannel(this)
+        if (intent?.getBooleanExtra("send_test_notification", false) == true || intent?.action == "cc.namekuji.tumugi.TEST_NOTIFICATION") {
+            cc.namekuji.tumugi.util.NotificationHelper.sendTestNotification(this)
+        }
+
         val repository: BookRepository = get()
         lifecycleScope.launch {
             repository.appSettings.collect { settings ->
@@ -161,6 +166,14 @@ class MainActivity : ComponentActivity() {
                     onReaderStateChanged = { active -> isReaderActive = active }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("send_test_notification", false) || intent.action == "cc.namekuji.tumugi.TEST_NOTIFICATION") {
+            cc.namekuji.tumugi.util.NotificationHelper.sendTestNotification(this)
         }
     }
 

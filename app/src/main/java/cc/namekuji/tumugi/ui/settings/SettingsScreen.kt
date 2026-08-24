@@ -1559,6 +1559,19 @@ fun SettingsScreen(
                             }
                         }
 
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = "テスト通知を送信 (通知アイコン表示)", modifier = Modifier.weight(1f))
+                            Button(
+                                onClick = { cc.namekuji.tumugi.util.NotificationHelper.sendTestNotification(context) },
+                                shape = RectangleShape
+                            ) {
+                                Text("送信")
+                            }
+                        }
+
                         var showResetConfirm by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
