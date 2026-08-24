@@ -91,15 +91,21 @@ fun ReaderScreen(
 
     val book by viewModel.book.collectAsState()
     val epubInfo by viewModel.epubInfo.collectAsState()
-    val cbzInfo by viewModel.cbzInfo.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
     val currentHtmlContent by viewModel.currentChapterContent.collectAsState()
+    val currentChapterScrollPos by viewModel.currentChapterScrollPos.collectAsState()
     val showMenu by viewModel.showMenu.collectAsState()
 
-    var edgePullOffset by remember { mutableStateOf(0f) }
-    var edgeDragSide by remember { mutableStateOf(0) }
     var showRsvpDialog by remember { mutableStateOf(false) }
     var showBrightnessDialog by remember { mutableStateOf(false) }
+
+    androidx.activity.compose.BackHandler {
+        if (showMenu) {
+            viewModel.toggleMenu()
+        } else {
+            onBackClick()
+        }
+    }
 
     // 画面常時オン制御
     LaunchedEffect(settings.keepScreenOn) {
@@ -116,8 +122,20 @@ fun ReaderScreen(
             window.attributes = params
         }
     }
-    DisposableEffect(Unit) {
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.resumeReadingTracker()
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.pauseReadingTracker()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.pauseReadingTracker()
             activity?.let { act ->
                 val window = act.window
                 val params = window.attributes
@@ -152,37 +170,18 @@ fun ReaderScreen(
     // 音量ボタン検知の処理
     LaunchedEffect(volumeKeyEventFlow) {
         volumeKeyEventFlow.collect { keyCode ->
-            if (settings.enableAutoScroll && currentBook.formatType == BookFormat.EPUB) {
+            if (settings.enableAutoScroll) {
                 if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                     viewModel.updateSettings(settings.copy(enableAutoScroll = false))
                     return@collect
                 }
             }
-            if (settings.enableVolumeKeyNav) {
-                if (currentBook.formatType == BookFormat.CBZ && cbzInfo != null) {
-                    val imagesCount = cbzInfo?.imagePaths?.size ?: 0
-                    if (imagesCount > 0) {
-                        val isNext = if (settings.cbzDirection == CbzDirection.RTL) {
-                            keyCode == KeyEvent.KEYCODE_VOLUME_UP
-                        } else {
-                            keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-                        }
-                        val currentIndex = currentBook.currentChapterIndex
-                        if (isNext && currentIndex < imagesCount - 1) {
-                            viewModel.updateProgress(currentIndex + 1, 0f)
-                        } else if (!isNext && currentIndex > 0) {
-                            viewModel.updateProgress(currentIndex - 1, 0f)
-                        }
-                    }
-                }
-            }
         }
     }
 
-    val isEpub = currentBook.formatType == BookFormat.EPUB
-    val currentNightMode = if (isEpub) settings.epubEnableNightEyeStrainMode else settings.cbzEnableNightEyeStrainMode
-    val currentBlueLightFilter = if (isEpub) settings.epubEnableBlueLightFilter else settings.cbzEnableBlueLightFilter
-    val currentBlueLightFilterOpacity = if (isEpub) settings.epubBlueLightFilterOpacity else settings.cbzBlueLightFilterOpacity
+    val currentNightMode = settings.epubEnableNightEyeStrainMode
+    val currentBlueLightFilter = settings.epubEnableBlueLightFilter
+    val currentBlueLightFilterOpacity = settings.epubBlueLightFilterOpacity
 
     val density = LocalDensity.current
     var containerHeightDp by remember { mutableStateOf(800) }
@@ -193,10 +192,8 @@ fun ReaderScreen(
             .background(
                 if (currentNightMode) {
                     Color.Black
-                } else if (isEpub) {
-                    Color(android.graphics.Color.parseColor(settings.epubBackgroundColor))
                 } else {
-                    Color.Black
+                    Color(android.graphics.Color.parseColor(settings.epubBackgroundColor))
                 }
             )
             .onGloballyPositioned { coordinates ->
@@ -211,50 +208,27 @@ fun ReaderScreen(
                 .fillMaxSize()
                 .padding(top = settings.readerTopMargin.dp, bottom = settings.readerBottomMargin.dp)
         ) {
-            // コンテンツ描画部
-            when (currentBook.formatType) {
-                BookFormat.EPUB -> {
-                    EpubContentView(
-                        htmlContent = currentHtmlContent,
-                        settings = settings,
-                        currentIndex = currentBook.currentChapterIndex,
-                        chaptersCount = epubInfo?.chapters?.size ?: 0,
-                        scrollPosition = currentBook.scrollPosition,
-                        containerHeightDp = containerHeightDp,
-                        volumeKeyEventFlow = volumeKeyEventFlow,
-                        onProgressChanged = { index, scroll ->
-                            viewModel.updateProgress(index, scroll)
-                        },
-                        onToggleMenu = { viewModel.toggleMenu() },
-                        onNavigateChapter = { nextIndex, initialScroll ->
-                            viewModel.loadEpubChapter(nextIndex, initialScroll)
-                        },
-                        onAddMemoBookmark = { selectedText, note ->
-                            viewModel.addMemoBookmark(selectedText, note)
-                        },
-                        onSettingsChanged = { viewModel.updateSettings(it) }
-                    )
-                }
-                BookFormat.CBZ -> {
-                    val info = cbzInfo
-                    if (info != null && info.imagePaths.isNotEmpty()) {
-                        CbzContentView(
-                            imagePaths = info.imagePaths,
-                            settings = settings,
-                            currentIndex = currentBook.currentChapterIndex,
-                            directionOverride = currentBook.directionOverride,
-                            onProgressChanged = { index ->
-                                viewModel.updateProgress(index, 0.9f)
-                            },
-                            onToggleMenu = { viewModel.toggleMenu() }
-                        )
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("画像を読み込み中...", color = Color.White)
-                        }
-                    }
-                }
-            }
+            // コンテンツ描画部 (EPUB専用リーダー)
+            EpubContentView(
+                htmlContent = currentHtmlContent,
+                settings = settings,
+                currentIndex = currentBook.currentChapterIndex,
+                chaptersCount = epubInfo?.chapters?.size ?: 0,
+                targetScrollPosition = currentChapterScrollPos,
+                containerHeightDp = containerHeightDp,
+                volumeKeyEventFlow = volumeKeyEventFlow,
+                onProgressChanged = { index, scroll ->
+                    viewModel.updateProgress(index, scroll)
+                },
+                onToggleMenu = { viewModel.toggleMenu() },
+                onNavigateChapter = { nextIndex, initialScroll ->
+                    viewModel.loadEpubChapter(nextIndex, initialScroll)
+                },
+                onAddMemoBookmark = { selectedText, note ->
+                    viewModel.addMemoBookmark(selectedText, note)
+                },
+                onSettingsChanged = { viewModel.updateSettings(it) }
+            )
         }
 
         // ── ブルーライトフィルター & ペーパーテクスチャ オーバーレイ ──
@@ -312,7 +286,7 @@ fun ReaderScreen(
                     if (currentBook.formatType == BookFormat.EPUB) {
                         viewModel.loadEpubChapter(chapterIndex, initialScroll)
                     } else {
-                        viewModel.updateProgress(chapterIndex, initialScroll)
+                        viewModel.updateProgress(chapterIndex, initialScroll ?: 0f)
                     }
                 },
                 onOpenToc = { showTocModal = true },
@@ -347,7 +321,7 @@ fun ReaderScreen(
                 chapters = epubInfo?.chapters ?: emptyList(),
                 currentIndex = currentBook.currentChapterIndex,
                 onChapterSelected = {
-                    viewModel.loadEpubChapter(it)
+                    viewModel.loadEpubChapter(it, null)
                     showTocModal = false
                     viewModel.hideMenu()
                 },
@@ -380,12 +354,12 @@ fun EpubContentView(
     settings: AppSettings,
     currentIndex: Int,
     chaptersCount: Int,
-    scrollPosition: Float,
+    targetScrollPosition: Float,
     containerHeightDp: Int,
     volumeKeyEventFlow: kotlinx.coroutines.flow.SharedFlow<Int>,
     onProgressChanged: (Int, Float) -> Unit,
     onToggleMenu: () -> Unit,
-    onNavigateChapter: (Int, Float) -> Unit,
+    onNavigateChapter: (Int, Float?) -> Unit,
     onAddMemoBookmark: (String, String) -> Unit,
     onSettingsChanged: (AppSettings) -> Unit
 ) {
@@ -435,10 +409,6 @@ fun EpubContentView(
             else -> "${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight}"
         }
     }
-    
-    // チャプター変更時のレースコンディション（DB更新の遅れ）を防ぐため、最後に読み込んだチャプターを記録
-    var lastIndex by remember { mutableStateOf(currentIndex) }
-    val resolvedScrollPosition = if (currentIndex != lastIndex) 0f else scrollPosition
 
     // ページロード＋スクロール初期化完了状態
     var isPageReady by remember { mutableStateOf(false) }
@@ -498,9 +468,9 @@ fun EpubContentView(
                 webView.evaluateJavascript(js) { res ->
                     if (res?.trim() == "true") {
                         if (isNext && currentIndex < chaptersCount - 1) {
-                            onNavigateChapter(currentIndex + 1, 0f)
+                            onNavigateChapter(currentIndex + 1, null)
                         } else if (!isNext && currentIndex > 0) {
-                            onNavigateChapter(currentIndex - 1, 1f)
+                            onNavigateChapter(currentIndex - 1, null)
                         }
                     }
                 }
@@ -559,11 +529,9 @@ fun EpubContentView(
     ) {
         val webView = webViewInstance ?: return@LaunchedEffect
         isPageReady = false // 新しいページのロード開始時にローディングを回す
-        // チャプター切り替え時に古いスクロール位置が適用されるのを完全に防止する
         if (settings.epubDirection != EpubDirection.VERTICAL) {
             webView.scrollTo(0, 0)
         }
-        lastIndex = currentIndex
 
         val isVertical = settings.epubDirection == EpubDirection.VERTICAL
 
@@ -729,7 +697,7 @@ fun EpubContentView(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         val scrollAction = {
-                            if (resolvedScrollPosition > 0f) {
+                            if (targetScrollPosition > 0.001f) {
                                 if (settings.epubDirection == EpubDirection.VERTICAL) {
                                     val js = """
                                         (function(){
@@ -740,10 +708,10 @@ fun EpubContentView(
                                             var targetX = 0;
                                             if (initialX <= 1) {
                                                 // 負の座標系 (0が右端、-rangeが左端)
-                                                targetX = -($resolvedScrollPosition * range);
+                                                targetX = -($targetScrollPosition * range);
                                             } else {
                                                 // 正の座標系 (rangeが右端、0が左端)
-                                                targetX = range - ($resolvedScrollPosition * range);
+                                                targetX = range - ($targetScrollPosition * range);
                                             }
                                             window.scrollTo(targetX, 0);
                                         })()
@@ -757,7 +725,7 @@ fun EpubContentView(
                                             var el = document.documentElement;
                                             var range = el.scrollHeight - el.clientHeight;
                                             if (range <= 0) return;
-                                            window.scrollTo(0, $resolvedScrollPosition * range);
+                                            window.scrollTo(0, $targetScrollPosition * range);
                                         })()
                                     """.trimIndent()
                                     view?.evaluateJavascript(js) {
@@ -765,7 +733,24 @@ fun EpubContentView(
                                     }
                                 }
                             } else {
-                                view?.postDelayed({ isPageReady = true }, 200)
+                                if (settings.epubDirection == EpubDirection.VERTICAL) {
+                                    val js = """
+                                        (function(){
+                                            var el = document.documentElement;
+                                            var range = el.scrollWidth - el.clientWidth;
+                                            if (range <= 0) return;
+                                            var initialX = window.scrollX || el.scrollLeft;
+                                            var targetX = (initialX <= 1) ? 0 : range;
+                                            window.scrollTo(targetX, 0);
+                                        })()
+                                    """.trimIndent()
+                                    view?.evaluateJavascript(js) {
+                                        view?.postDelayed({ isPageReady = true }, 200)
+                                    }
+                                } else {
+                                    view?.scrollTo(0, 0)
+                                    view?.postDelayed({ isPageReady = true }, 200)
+                                }
                             }
                         }
                         view?.postDelayed({ scrollAction() }, 150)
@@ -848,7 +833,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(checkJs) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, 0f)
+                                                onNavigateChapter(currentIndex + 1, null)
                                             }
                                         }
                                     }
@@ -857,7 +842,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(js) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, 0f)
+                                                onNavigateChapter(currentIndex + 1, null)
                                             }
                                         }
                                     }
@@ -880,7 +865,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(checkJs) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, 1f)
+                                                onNavigateChapter(currentIndex - 1, null)
                                             }
                                         }
                                     }
@@ -889,7 +874,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(js) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, 1f)
+                                                onNavigateChapter(currentIndex - 1, null)
                                             }
                                         }
                                     }
@@ -915,7 +900,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(checkJs) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, 1f)
+                                                onNavigateChapter(currentIndex - 1, null)
                                             }
                                         }
                                     }
@@ -924,7 +909,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(js) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, 1f)
+                                                onNavigateChapter(currentIndex - 1, null)
                                             }
                                         }
                                     }
@@ -947,7 +932,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(checkJs) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, 0f)
+                                                onNavigateChapter(currentIndex + 1, null)
                                             }
                                         }
                                     }
@@ -956,7 +941,7 @@ fun EpubContentView(
                                     webView.evaluateJavascript(js) { res ->
                                         if (res?.trim() == "true") {
                                             if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, 0f)
+                                                onNavigateChapter(currentIndex + 1, null)
                                             }
                                         }
                                     }
@@ -1044,10 +1029,10 @@ fun EpubContentView(
                             if (isDragging && pullProgress >= 1f) {
                                 when (pullDirection) {
                                     1 -> { // 前の章へ
-                                        if (currentIndex > 0) onNavigateChapter(currentIndex - 1, 1f)
+                                        if (currentIndex > 0) onNavigateChapter(currentIndex - 1, null)
                                     }
                                     2 -> { // 次の章へ
-                                        if (currentIndex < chaptersCount - 1) onNavigateChapter(currentIndex + 1, 0f)
+                                        if (currentIndex < chaptersCount - 1) onNavigateChapter(currentIndex + 1, null)
                                     }
                                 }
                             }
@@ -1295,363 +1280,7 @@ fun OverscrollChapterIndicator(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun CbzContentView(
-    imagePaths: List<String>,
-    settings: AppSettings,
-    currentIndex: Int,
-    directionOverride: String?,
-    onProgressChanged: (Int) -> Unit,
-    onToggleMenu: () -> Unit
-) {
-    val isRtl = when (directionOverride) {
-        "RTL" -> true
-        "LTR" -> false
-        else -> settings.cbzDirection == CbzDirection.RTL
-    }
-    val coroutineScope = rememberCoroutineScope()
-    val isSpread = settings.cbzTwoPageSpread && 
-        (LocalContext.current.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
-    val pagerCount = if (isSpread) (imagePaths.size + 1) / 2 else imagePaths.size
 
-    if (settings.navMode == NavMode.PAGINATED) {
-        val pagerState = rememberPagerState(
-            initialPage = if (isSpread) (currentIndex / 2).coerceIn(0 until pagerCount) else currentIndex.coerceIn(imagePaths.indices),
-            pageCount = { pagerCount }
-        )
-
-        LaunchedEffect(pagerState.currentPage) {
-            val targetProgress = if (isSpread) pagerState.currentPage * 2 else pagerState.currentPage
-            onProgressChanged(targetProgress)
-        }
-
-        LaunchedEffect(currentIndex) {
-            val targetPage = if (isSpread) currentIndex / 2 else currentIndex
-            if (targetPage != pagerState.currentPage && targetPage in 0 until pagerCount) {
-                pagerState.scrollToPage(targetPage)
-            }
-        }
-
-        val onNextPage = {
-            if (pagerState.currentPage < pagerCount - 1) {
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                }
-            }
-        }
-
-        val onPrevPage = {
-            if (pagerState.currentPage > 0) {
-                coroutineScope.launch {
-                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                }
-            }
-        }
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (settings.epubDirection == EpubDirection.HORIZONTAL) {
-                VerticalPager(
-                    state = pagerState,
-                    userScrollEnabled = settings.navAllowedInput != NavAllowedInput.TAP_ONLY,
-                    modifier = Modifier.fillMaxSize()
-                ) { page ->
-                    if (isSpread) {
-                        val firstPage = page * 2
-                        val secondPage = page * 2 + 1
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                CbzPageImage(
-                                    imagePath = imagePaths[firstPage],
-                                    onToggleMenu = onToggleMenu,
-                                    onNextPage = onNextPage,
-                                    onPrevPage = onPrevPage,
-                                    isRtl = false,
-                                    settings = settings
-                                )
-                            }
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                if (secondPage < imagePaths.size) {
-                                    CbzPageImage(
-                                        imagePath = imagePaths[secondPage],
-                                        onToggleMenu = onToggleMenu,
-                                        onNextPage = onNextPage,
-                                        onPrevPage = onPrevPage,
-                                        isRtl = false,
-                                        settings = settings
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        CbzPageImage(
-                            imagePath = imagePaths[page],
-                            onToggleMenu = onToggleMenu,
-                            onNextPage = onNextPage,
-                            onPrevPage = onPrevPage,
-                            isRtl = false,
-                            settings = settings
-                        )
-                    }
-                }
-            } else {
-                HorizontalPager(
-                    state = pagerState,
-                    reverseLayout = isRtl,
-                    userScrollEnabled = settings.navAllowedInput != NavAllowedInput.TAP_ONLY,
-                    modifier = Modifier.fillMaxSize()
-                ) { page ->
-                    if (isSpread) {
-                        val firstPage = page * 2
-                        val secondPage = page * 2 + 1
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            if (isRtl) {
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    if (secondPage < imagePaths.size) {
-                                        CbzPageImage(
-                                            imagePath = imagePaths[secondPage],
-                                            onToggleMenu = onToggleMenu,
-                                            onNextPage = onNextPage,
-                                            onPrevPage = onPrevPage,
-                                            isRtl = isRtl,
-                                            settings = settings
-                                        )
-                                    }
-                                }
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    CbzPageImage(
-                                        imagePath = imagePaths[firstPage],
-                                        onToggleMenu = onToggleMenu,
-                                        onNextPage = onNextPage,
-                                        onPrevPage = onPrevPage,
-                                        isRtl = isRtl,
-                                        settings = settings
-                                    )
-                                }
-                            } else {
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    CbzPageImage(
-                                        imagePath = imagePaths[firstPage],
-                                        onToggleMenu = onToggleMenu,
-                                        onNextPage = onNextPage,
-                                        onPrevPage = onPrevPage,
-                                        isRtl = isRtl,
-                                        settings = settings
-                                    )
-                                }
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    if (secondPage < imagePaths.size) {
-                                        CbzPageImage(
-                                            imagePath = imagePaths[secondPage],
-                                            onToggleMenu = onToggleMenu,
-                                            onNextPage = onNextPage,
-                                            onPrevPage = onPrevPage,
-                                            isRtl = isRtl,
-                                            settings = settings
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        CbzPageImage(
-                            imagePath = imagePaths[page],
-                            onToggleMenu = onToggleMenu,
-                            onNextPage = onNextPage,
-                            onPrevPage = onPrevPage,
-                            isRtl = isRtl,
-                            settings = settings
-                        )
-                    }
-                }
-            }
-        }
-    } else {
-        // 無限スクロール
-        val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceIn(imagePaths.indices))
-        
-        LaunchedEffect(listState.firstVisibleItemIndex) {
-            onProgressChanged(listState.firstVisibleItemIndex)
-        }
-
-        LaunchedEffect(currentIndex) {
-            if (currentIndex != listState.firstVisibleItemIndex) {
-                listState.scrollToItem(currentIndex)
-            }
-        }
-
-        val onNextPage = {
-            if (listState.firstVisibleItemIndex < imagePaths.size - 1) {
-                coroutineScope.launch {
-                    listState.animateScrollToItem(listState.firstVisibleItemIndex + 1)
-                }
-            }
-        }
-
-        val onPrevPage = {
-            if (listState.firstVisibleItemIndex > 0) {
-                coroutineScope.launch {
-                    listState.animateScrollToItem(listState.firstVisibleItemIndex - 1)
-                }
-            }
-        }
-
-        if (settings.epubDirection == EpubDirection.HORIZONTAL) {
-            LazyColumn(
-                state = listState,
-                userScrollEnabled = settings.navAllowedInput != NavAllowedInput.TAP_ONLY,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(imagePaths) { index, path ->
-                    CbzPageImage(
-                        imagePath = path,
-                        onToggleMenu = onToggleMenu,
-                        onNextPage = onNextPage,
-                        onPrevPage = onPrevPage,
-                        isRtl = false,
-                        settings = settings
-                    )
-                }
-            }
-        } else {
-            LazyRow(
-                state = listState,
-                reverseLayout = isRtl,
-                userScrollEnabled = settings.navAllowedInput != NavAllowedInput.TAP_ONLY,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(imagePaths) { index, path ->
-                    CbzPageImage(
-                        imagePath = path,
-                        onToggleMenu = onToggleMenu,
-                        onNextPage = onNextPage,
-                        onPrevPage = onPrevPage,
-                        isRtl = isRtl,
-                        settings = settings
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CbzPageImage(
-    imagePath: String,
-    onToggleMenu: () -> Unit,
-    onNextPage: () -> Unit,
-    onPrevPage: () -> Unit,
-    isRtl: Boolean,
-    settings: AppSettings,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-
-    // 1. Resolve virtual cbzip:// URI to real File
-    val realFile = remember(imagePath) {
-        cc.namekuji.tumugi.model.CbzParser.getPageFile(context, imagePath)
-    }
-
-    // 2. Grayscale & Invert matrix
-    val colorMatrix = remember(settings.cbzGrayscale, settings.cbzInvertColor) {
-        val matrix = androidx.compose.ui.graphics.ColorMatrix()
-        if (settings.cbzGrayscale) {
-            matrix.setToSaturation(0f)
-        }
-        if (settings.cbzInvertColor) {
-            val invertMatrix = androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
-                -1f,  0f,  0f, 0f, 255f,
-                 0f, -1f,  0f, 0f, 255f,
-                 0f,  0f, -1f, 0f, 255f,
-                 0f,  0f,  0f, 1f,   0f
-            ))
-            matrix.timesAssign(invertMatrix)
-        }
-        matrix
-    }
-
-    val colorFilter = if (settings.cbzGrayscale || settings.cbzInvertColor) {
-        androidx.compose.ui.graphics.ColorFilter.colorMatrix(colorMatrix)
-    } else null
-
-    // 3. Margin Crop Transformation
-    val transformations = remember(settings.cbzAutoCrop) {
-        if (settings.cbzAutoCrop) {
-            listOf(cc.namekuji.tumugi.util.CropMarginTransformation())
-        } else {
-            emptyList()
-        }
-    }
-
-    // 4. Image request with crop transformation
-    val imageRequest = remember(realFile, transformations) {
-        coil.request.ImageRequest.Builder(context)
-            .data(realFile)
-            .transformations(transformations)
-            .build()
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(isRtl, settings.enableEdgeProtect, settings.tapZoneMapping) {
-                val layoutSize = this.size
-                detectTapGestures { offset ->
-                    val viewWidth = layoutSize.width
-                    val viewHeight = layoutSize.height
-                    val x = offset.x
-                    val y = offset.y
-
-                    // Edge protection
-                    if (settings.enableEdgeProtect) {
-                        if (x < viewWidth * 0.08f || x > viewWidth * 0.92f ||
-                            y < viewHeight * 0.08f || y > viewHeight * 0.92f) {
-                            return@detectTapGestures
-                        }
-                    }
-
-                    val isCenter = x > viewWidth * 0.35f && x < viewWidth * 0.65f &&
-                                   y > viewHeight * 0.30f && y < viewHeight * 0.70f
-
-                    if (isCenter) {
-                        onToggleMenu()
-                    } else if (settings.navAllowedInput != NavAllowedInput.SCROLL_ONLY) {
-                        val isLeft = x < viewWidth * 0.5f
-                        val isNext = if (settings.tapZoneMapping == 1) {
-                            isLeft
-                        } else if (settings.tapZoneMapping == 2) {
-                            !isLeft
-                        } else {
-                            if (isRtl) isLeft else !isLeft
-                        }
-
-                        if (isNext) onNextPage() else onPrevPage()
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        if (realFile != null && realFile.exists()) {
-            AsyncImage(
-                model = imageRequest,
-                contentDescription = "Book Page",
-                contentScale = ContentScale.Fit,
-                colorFilter = colorFilter,
-                onError = {
-                    if (settings.cbzSkipCorrupted) {
-                        onNextPage()
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-    }
-}
 
 @Composable
 fun TopQuickMenu(
@@ -1696,7 +1325,7 @@ fun BottomQuickMenu(
     currentBook: Book,
     epubChapters: List<EpubChapter>?,
     onSettingsChanged: (AppSettings) -> Unit,
-    onChapterSelected: (Int, Float) -> Unit,
+    onChapterSelected: (Int, Float?) -> Unit,
     onOpenToc: () -> Unit,
     onOpenSettings: () -> Unit,
     onRsvpClick: () -> Unit,
@@ -1828,18 +1457,17 @@ fun BottomQuickMenu(
                 val activeChapterName = epubChapters?.getOrNull(current)?.title ?: "第 ${current + 1} 話"
                 Text(
                     text = activeChapterName,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(0.7f)
                 )
                 Text(
-                    text = "${current + 1} / ${total}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
+                    text = "${current + 1} / ${total} 話",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(0.3f),
                     textAlign = TextAlign.End
@@ -1873,9 +1501,9 @@ fun BottomQuickMenu(
                 // Left navigation button
                 val leftClick = {
                     if (isVertical) {
-                        if (current < total - 1) onChapterSelected(current + 1, 0f)
+                        if (current < total - 1) onChapterSelected(current + 1, null)
                     } else {
-                        if (current > 0) onChapterSelected(current - 1, 1f)
+                        if (current > 0) onChapterSelected(current - 1, null)
                     }
                 }
                 val leftEnabled = if (isVertical) current < total - 1 else current > 0
@@ -1896,9 +1524,8 @@ fun BottomQuickMenu(
 
                 // Center Chapter Indicator (TOC & Settings buttons removed)
                 Text(
-                    text = "Chapter ${current + 1} of ${total}",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
+                    text = "第 ${current + 1} 話 / 全 ${total} 話",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -1906,9 +1533,9 @@ fun BottomQuickMenu(
                 // Right navigation button
                 val rightClick = {
                     if (isVertical) {
-                        if (current > 0) onChapterSelected(current - 1, 1f)
+                        if (current > 0) onChapterSelected(current - 1, null)
                     } else {
-                        if (current < total - 1) onChapterSelected(current + 1, 0f)
+                        if (current < total - 1) onChapterSelected(current + 1, null)
                     }
                 }
                 val rightEnabled = if (isVertical) current > 0 else current < total - 1

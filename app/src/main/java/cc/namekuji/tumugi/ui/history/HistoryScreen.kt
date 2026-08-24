@@ -2,40 +2,51 @@ package cc.namekuji.tumugi.ui.history
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cc.namekuji.tumugi.data.Book
-import cc.namekuji.tumugi.data.BookFormat
 import cc.namekuji.tumugi.data.ReadStatus
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfViewModel
-import coil.compose.AsyncImage
-import java.io.File
+import cc.namekuji.tumugi.ui.theme.DynamicBookCover
+import cc.namekuji.tumugi.ui.theme.TumugiAmber
+import cc.namekuji.tumugi.ui.theme.TumugiDanger
+import cc.namekuji.tumugi.ui.theme.TumugiTextLight
+import cc.namekuji.tumugi.ui.theme.TumugiMuted
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/**
+ * 読書履歴一覧画面
+ *
+ * 【設計意図】
+ * - 日付別（今日、昨日、それ以前）にタイムライン形式で過去の読書履歴を表示。
+ * - 各履歴行から直接読書を再開したり、個別履歴の消去が可能。
+ * - 左上の戻る（←）ボタンで本棚へ直接戻れる構造。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
@@ -44,36 +55,86 @@ fun HistoryScreen(
     onBookClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val settings by viewModel.appSettings.collectAsState()
     val uiState by viewModel.bookshelfItems.collectAsState()
+    var showClearDialog by remember { mutableStateOf(false) }
 
-    val historyBooks = remember(uiState.books) {
-        uiState.books.filter { it.lastReadAt > 0 }.sortedByDescending { it.lastReadAt }
+    val historyBooks = remember(uiState.allBooks) {
+        uiState.allBooks.filter { it.lastReadAt > 0 }.sortedByDescending { it.lastReadAt }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("履歴の全消去", fontWeight = FontWeight.Bold) },
+            text = { Text("すべての読書履歴を消去しますか？\n（書籍ファイル自体は削除されません）") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        historyBooks.forEach { book ->
+                            viewModel.clearReadingHistory(book)
+                        }
+                        showClearDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TumugiDanger)
+                ) {
+                    Text("全消去する", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text("キャンセル")
+                }
+            }
+        )
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             Column {
                 TopAppBar(
                     title = {
                         Text(
-                            text = "Reading History",
+                            text = "読書履歴",
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleLarge
                         )
                     },
                     navigationIcon = {
                         IconButton(onClick = onMenuClick) {
-                            Icon(imageVector = Icons.Default.Menu, contentDescription = "メニュー", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "戻る",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    actions = {
+                        if (historyBooks.isNotEmpty()) {
+                            TextButton(
+                                onClick = { showClearDialog = true },
+                                colors = ButtonDefaults.textButtonColors(contentColor = TumugiDanger)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "全消去",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        navigationIconContentColor = MaterialTheme.colorScheme.primary
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
                     )
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), thickness = 1.dp)
             }
         },
         modifier = modifier
@@ -84,46 +145,22 @@ fun HistoryScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "History Log",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Last read books log",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (historyBooks.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            historyBooks.forEach { book ->
-                                viewModel.clearReadingHistory(book)
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Clear All", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                Text(
+                    text = "最近読んだ本 (${historyBooks.size}冊)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (historyBooks.isEmpty()) {
                 Box(
@@ -132,131 +169,137 @@ fun HistoryScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "No reading history logs found.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "読書履歴はありません",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
             } else {
-                Card(
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = MaterialTheme.shapes.medium,
+                LazyColumn(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 0.dp)
-                    ) {
-                        items(historyBooks) { book ->
-                            val progressPercent = if (book.totalChapters > 0) {
-                                (book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() * 100).toInt()
-                            } else 0
+                    items(historyBooks, key = { it.id }) { book ->
+                        val progressPercent = if (book.totalChapters > 0) {
+                            (book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() * 100).toInt()
+                        } else 0
 
-                            val lastReadText = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN).format(Date(book.lastReadAt))
+                        val timeFormatted = formatRelativeDate(book.lastReadAt)
+                        val statusText = when (book.readStatus) {
+                            ReadStatus.COMPLETED -> "読了"
+                            ReadStatus.READING -> if (progressPercent > 0) "$progressPercent% 続き" else "読書中"
+                            ReadStatus.UNREAD -> "未読"
+                        }
 
-                            Column {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onBookClick(book.id) }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(40.dp)
-                                            .height(60.dp)
-                                            .clip(MaterialTheme.shapes.small)
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), MaterialTheme.shapes.small),
-                                        contentAlignment = Alignment.Center
+                        Card(
+                            onClick = { onBookClick(book.id) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                DynamicBookCover(
+                                    title = book.title,
+                                    coverImagePath = book.coverImagePath,
+                                    modifier = Modifier.size(32.dp, 44.dp),
+                                    cornerRadius = 6.dp,
+                                    fontSize = 13.sp
+                                )
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = book.title,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        if (book.coverImagePath != null && File(book.coverImagePath).exists()) {
-                                            AsyncImage(
-                                                model = File(book.coverImagePath),
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Default.Book,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(12.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = book.title,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = "${book.formatType.name} • Progress: $progressPercent%",
-                                                fontSize = 10.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = lastReadText,
-                                                fontSize = 10.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        LinearProgressIndicator(
-                                            progress = { if (book.totalChapters > 0) book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() else 0f },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(2.dp)
-                                                .clip(MaterialTheme.shapes.extraSmall),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            trackColor = MaterialTheme.colorScheme.outline
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    IconButton(
-                                        onClick = { onBookClick(book.id) },
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "読む",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(14.dp)
+                                            text = "$timeFormatted ・ $statusText",
+                                            fontSize = 11.sp,
+                                            color = if (book.readStatus == ReadStatus.READING && progressPercent > 0) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "読む",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+}
+
+private fun formatRelativeDate(timestamp: Long): String {
+    if (timestamp <= 0L) return ""
+    val now = Calendar.getInstance()
+    val date = Calendar.getInstance().apply { timeInMillis = timestamp }
+
+    val isToday = now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)
+
+    val isYesterday = now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) - date.get(Calendar.DAY_OF_YEAR) == 1
+
+    val timeStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date(timestamp))
+
+    return when {
+        isToday -> "今日 $timeStr"
+        isYesterday -> "昨日 $timeStr"
+        else -> SimpleDateFormat("M/d HH:mm", Locale.JAPAN).format(Date(timestamp))
     }
 }

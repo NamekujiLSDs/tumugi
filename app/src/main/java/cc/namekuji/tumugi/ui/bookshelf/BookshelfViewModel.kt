@@ -26,8 +26,10 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
     private val allFolders = repository.allFolders.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val formatFilter = MutableStateFlow("all")
-
     val isSyncing = MutableStateFlow(false)
+    val searchQuery = MutableStateFlow("")
+    val isSelectionMode = MutableStateFlow(false)
+    val selectedBookIds = MutableStateFlow<Set<String>>(emptySet())
 
     init {
         viewModelScope.launch {
@@ -56,13 +58,36 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
         return subfolders.any { folderContainsFormat(it.id, format, books, folders) }
     }
 
-    val bookshelfItems: StateFlow<BookshelfUiState> = combine(
+    private data class FilterParams(
+        val folderId: String?,
+        val filter: String,
+        val query: String,
+        val selMode: Boolean,
+        val selIds: Set<String>
+    )
+
+    private val filterParams = combine(
         currentFolderId,
         formatFilter,
+        searchQuery,
+        isSelectionMode,
+        selectedBookIds
+    ) { folderId, filter, query, selMode, selIds ->
+        FilterParams(folderId, filter, query, selMode, selIds)
+    }
+
+    val bookshelfItems: StateFlow<BookshelfUiState> = combine(
+        filterParams,
         allBooks,
         allFolders,
         repository.appSettings
-    ) { folderId, filter, books, folders, settings ->
+    ) { params, books, folders, settings ->
+        val folderId = params.folderId
+        val filter = params.filter
+        val query = params.query
+        val selMode = params.selMode
+        val selIds = params.selIds
+
         val baseFolders = if (folderId == null) {
             folders.filter { it.parentFolderId == null }
         } else {
@@ -71,31 +96,43 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
 
         val filteredFolders = when (filter) {
             "epub" -> baseFolders.filter { folderContainsFormat(it.id, cc.namekuji.tumugi.data.BookFormat.EPUB, books, folders) }
-            "cbz" -> baseFolders.filter { folderContainsFormat(it.id, cc.namekuji.tumugi.data.BookFormat.CBZ, books, folders) }
-            else -> baseFolders.filter {
-                folderContainsFormat(it.id, cc.namekuji.tumugi.data.BookFormat.EPUB, books, folders) ||
-                folderContainsFormat(it.id, cc.namekuji.tumugi.data.BookFormat.CBZ, books, folders)
-            }
+            "fav" -> baseFolders.filter { folder -> books.any { it.folderId == folder.id && it.isFavorite } }
+            else -> baseFolders
         }
 
-        val folderBooks = if (folderId == null) {
+        val folderBooks = if (query.isNotBlank()) {
+            books
+        } else if (folderId == null) {
             books.filter { it.folderId == null }
         } else {
             books.filter { it.folderId == folderId }
         }
 
-        val filteredBooks = when (filter) {
+        val formatFilteredBooks = when (filter) {
             "epub" -> folderBooks.filter { it.formatType == cc.namekuji.tumugi.data.BookFormat.EPUB }
-            "cbz" -> folderBooks.filter { it.formatType == cc.namekuji.tumugi.data.BookFormat.CBZ }
+            "fav" -> folderBooks.filter { it.isFavorite }
             else -> folderBooks
+        }
+
+        // 0. Search Query Filter
+        val queryFilteredBooks = if (query.isBlank()) {
+            formatFilteredBooks
+        } else {
+            val q = query.trim().lowercase()
+            formatFilteredBooks.filter {
+                it.title.lowercase().contains(q) ||
+                it.author.lowercase().contains(q) ||
+                (it.seriesTitle?.lowercase()?.contains(q) == true) ||
+                it.tags.lowercase().contains(q)
+            }
         }
 
         // 1. Status Filter
         val statusFilteredBooks = when (settings?.bookshelfStatusFilter ?: "ALL") {
-            "UNREAD" -> filteredBooks.filter { it.readStatus == cc.namekuji.tumugi.data.ReadStatus.UNREAD }
-            "READING" -> filteredBooks.filter { it.readStatus == cc.namekuji.tumugi.data.ReadStatus.READING }
-            "COMPLETED" -> filteredBooks.filter { it.readStatus == cc.namekuji.tumugi.data.ReadStatus.COMPLETED }
-            else -> filteredBooks
+            "UNREAD" -> queryFilteredBooks.filter { it.readStatus == cc.namekuji.tumugi.data.ReadStatus.UNREAD }
+            "READING" -> queryFilteredBooks.filter { it.readStatus == cc.namekuji.tumugi.data.ReadStatus.READING }
+            "COMPLETED" -> queryFilteredBooks.filter { it.readStatus == cc.namekuji.tumugi.data.ReadStatus.COMPLETED }
+            else -> queryFilteredBooks
         }
 
         // 2. Tag Filter
@@ -109,10 +146,16 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
             }
         }
 
-        // 3. Sorting
+        // 3. Sorting (0: Recently Read, 1: Title ASC, 2: Title DESC, 3: AddedAt, 4: FileSize, 5: Progress, 6: Author)
         val baseSorted = when (settings?.bookshelfSortType ?: 0) {
-            1 -> tagFilteredBooks.sortedBy { it.title }
-            2 -> tagFilteredBooks.sortedByDescending { it.id }
+            1 -> tagFilteredBooks.sortedBy { it.title.lowercase() }
+            2 -> tagFilteredBooks.sortedByDescending { it.title.lowercase() }
+            3 -> tagFilteredBooks.sortedByDescending { it.addedAt }
+            4 -> tagFilteredBooks.sortedByDescending { it.fileSize }
+            5 -> tagFilteredBooks.sortedByDescending {
+                if (it.totalChapters > 0) (it.currentChapterIndex.toFloat() / it.totalChapters) else 0f
+            }
+            6 -> tagFilteredBooks.sortedBy { it.author.lowercase() }
             else -> tagFilteredBooks.sortedByDescending { it.lastReadAt }
         }
 
@@ -123,17 +166,102 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
             baseSorted
         }
 
+        val favorites = books.filter { it.isFavorite }.sortedByDescending { it.lastReadAt }
+        val recents = books.filter { it.lastReadAt > 0 }.sortedByDescending { it.lastReadAt }
+        val lastBook = recents.firstOrNull()
+
         BookshelfUiState(
             folders = filteredFolders,
             books = sortedBooks,
+            favoriteBooks = favorites,
+            recentBooks = recents,
+            lastReadBook = lastBook,
             isFoldersCollapsed = settings?.isFoldersCollapsed ?: false,
             isBooksCollapsed = settings?.isBooksCollapsed ?: false,
             allBooks = books,
             allFolders = folders,
             formatFilter = filter,
+            searchQuery = query,
+            isSelectionMode = selMode,
+            selectedBookIds = selIds,
             isLoading = false
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BookshelfUiState(isLoading = true))
+
+    fun setSearchQuery(query: String) {
+        searchQuery.value = query
+    }
+
+    // ─────────────────────────────────────
+    // 一括選択操作 (Batch Operations)
+    // ─────────────────────────────────────
+    fun toggleSelectionMode(enable: Boolean? = null) {
+        val next = enable ?: !isSelectionMode.value
+        isSelectionMode.value = next
+        if (!next) {
+            selectedBookIds.value = emptySet()
+        }
+    }
+
+    fun toggleBookSelection(bookId: String) {
+        val current = selectedBookIds.value.toMutableSet()
+        if (current.contains(bookId)) {
+            current.remove(bookId)
+        } else {
+            current.add(bookId)
+        }
+        selectedBookIds.value = current
+        if (current.isNotEmpty() && !isSelectionMode.value) {
+            isSelectionMode.value = true
+        }
+    }
+
+    fun selectAllBooks() {
+        val visibleIds = bookshelfItems.value.books.map { it.id }.toSet()
+        selectedBookIds.value = visibleIds
+    }
+
+    fun clearSelection() {
+        selectedBookIds.value = emptySet()
+        isSelectionMode.value = false
+    }
+
+    fun batchDeleteSelected() {
+        val ids = selectedBookIds.value
+        viewModelScope.launch {
+            val all = allBooks.value
+            for (id in ids) {
+                all.find { it.id == id }?.let { repository.deleteBook(it) }
+            }
+            clearSelection()
+        }
+    }
+
+    fun batchMoveSelectedToFolder(targetFolderId: String?) {
+        val ids = selectedBookIds.value
+        viewModelScope.launch {
+            val all = allBooks.value
+            for (id in ids) {
+                all.find { it.id == id }?.let {
+                    repository.updateBook(it.copy(folderId = targetFolderId))
+                }
+            }
+            clearSelection()
+        }
+    }
+
+    fun batchMarkSelectedReadStatus(status: cc.namekuji.tumugi.data.ReadStatus) {
+        val ids = selectedBookIds.value
+        viewModelScope.launch {
+            val all = allBooks.value
+            for (id in ids) {
+                all.find { it.id == id }?.let {
+                    repository.updateBook(it.copy(readStatus = status))
+                }
+            }
+            clearSelection()
+        }
+    }
 
     fun selectFolder(folderId: String?) {
         currentFolderId.value = folderId
@@ -223,10 +351,16 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
 data class BookshelfUiState(
     val folders: List<Folder> = emptyList(),
     val books: List<Book> = emptyList(),
+    val favoriteBooks: List<Book> = emptyList(),
+    val recentBooks: List<Book> = emptyList(),
+    val lastReadBook: Book? = null,
     val isFoldersCollapsed: Boolean = false,
     val isBooksCollapsed: Boolean = false,
     val allBooks: List<Book> = emptyList(),
     val allFolders: List<Folder> = emptyList(),
     val formatFilter: String = "all",
+    val searchQuery: String = "",
+    val isSelectionMode: Boolean = false,
+    val selectedBookIds: Set<String> = emptySet(),
     val isLoading: Boolean = true
 )

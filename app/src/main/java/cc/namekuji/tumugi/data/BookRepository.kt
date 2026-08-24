@@ -75,7 +75,8 @@ class BookRepository(
                 scrollPosition = 0f,
                 readStatus = ReadStatus.UNREAD,
                 lastReadAt = 0L,
-                finishedAt = null
+                finishedAt = null,
+                chapterProgressJson = "{}"
             )
         )
     }
@@ -106,6 +107,11 @@ class BookRepository(
             var author = "Unknown"
             var totalChapters = 0
             var coverPath: String? = null
+            var seriesTitle: String? = null
+            var seriesNumber: Float? = null
+            var publisher: String? = null
+            var description: String? = null
+            val fileSize = destFile.length()
 
             when (format) {
                 BookFormat.EPUB -> {
@@ -114,12 +120,21 @@ class BookRepository(
                     author = info.author
                     totalChapters = info.chapters.size
                     coverPath = info.coverImagePath
+                    seriesTitle = info.seriesTitle
+                    seriesNumber = info.seriesNumber
+                    publisher = info.publisher
+                    description = info.description
                 }
                 BookFormat.CBZ -> {
                     val info = CbzParser.parse(context, bookId, filePath, title)
                     title = info.title
+                    author = info.author ?: "Unknown"
                     totalChapters = info.imagePaths.size
                     coverPath = info.coverImagePath
+                    seriesTitle = info.seriesTitle
+                    seriesNumber = info.seriesNumber
+                    publisher = info.publisher
+                    description = info.description
                 }
             }
 
@@ -136,7 +151,13 @@ class BookRepository(
                 readStatus = ReadStatus.UNREAD,
                 lastReadAt = System.currentTimeMillis(),
                 sourceUri = sourceUri,
-                coverImagePath = coverPath
+                coverImagePath = coverPath,
+                seriesTitle = seriesTitle,
+                seriesNumber = seriesNumber,
+                publisher = publisher,
+                description = description,
+                fileSize = fileSize,
+                addedAt = System.currentTimeMillis()
             )
             bookDao.insert(book)
             Result.success(Unit)
@@ -373,12 +394,21 @@ class BookRepository(
         } else {
             book.finishedAt
         }
+
+        val json = try {
+            org.json.JSONObject(book.chapterProgressJson)
+        } catch (_: Exception) {
+            org.json.JSONObject()
+        }
+        json.put(currentChapterIndex.toString(), scrollPosition.toDouble())
+
         val updated = book.copy(
             currentChapterIndex = currentChapterIndex,
             scrollPosition = scrollPosition,
             readStatus = status,
             lastReadAt = System.currentTimeMillis(),
-            finishedAt = finishedAt
+            finishedAt = finishedAt,
+            chapterProgressJson = json.toString()
         )
         bookDao.insert(updated)
 
@@ -547,32 +577,42 @@ class BookRepository(
         val folders = folderDao.getAllFoldersDirect()
         val books = bookDao.getAllBooksDirect()
         val bookmarks = bookDao.getAllBookmarksDirect()
-        val backupData = BackupData(1, settings, folders, books, bookmarks)
-        com.google.gson.Gson().toJson(backupData)
+        val backupData = cc.namekuji.tumugi.util.BackupData(
+            version = 20,
+            exportedAt = System.currentTimeMillis(),
+            appSettings = settings,
+            folders = folders,
+            books = books,
+            bookmarks = bookmarks
+        )
+        com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(backupData)
     }
 
     suspend fun importBackupJson(json: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            val type = object : com.google.gson.reflect.TypeToken<BackupData>() {}.type
-            val backup = com.google.gson.Gson().fromJson<BackupData>(json, type) ?: return@withContext false
+            val backup = com.google.gson.Gson().fromJson(json, cc.namekuji.tumugi.util.BackupData::class.java) ?: return@withContext false
             
             // App settings
-            appSettingsDao.insert(backup.settings)
+            backup.appSettings?.let {
+                appSettingsDao.insert(it.copy(id = 1))
+            }
 
             // Folders
-            folderDao.deleteAllFolders()
             for (f in backup.folders) {
                 folderDao.insert(f)
             }
 
             // Books
-            bookDao.deleteAllBooks()
+            val existing = bookDao.getAllBooksDirect().associateBy { it.id }
             for (b in backup.books) {
-                bookDao.insert(b)
+                if (existing.containsKey(b.id)) {
+                    bookDao.update(b)
+                } else {
+                    bookDao.insert(b)
+                }
             }
 
             // Bookmarks
-            bookDao.deleteAllBookmarks()
             for (bm in backup.bookmarks) {
                 bookDao.insertBookmark(bm)
             }
@@ -583,27 +623,66 @@ class BookRepository(
         }
     }
 
-
-
-    suspend fun incrementReadingStats(seconds: Long, charactersCount: Long = 0L) = withContext(Dispatchers.IO) {
-        val settings = getAppSettingsDirect() ?: AppSettings()
-        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-        val (newTodayTime, newYesterdayTime) = if (settings.statsLastActiveDay != todayStr) {
-            0L to settings.statsReadingTimeToday
-        } else {
-            settings.statsReadingTimeToday to settings.statsReadingTimeYesterday
+    /**
+     * ライブラリから削除された書籍の孤立カバー画像ファイルや、
+     * CBZ展開時の一時キャッシュファイルを検索して物理削除する。
+     * @return 削除された不要ファイル数
+     */
+    suspend fun cleanupOrphanedCache(): Int = withContext(Dispatchers.IO) {
+        var deletedCount = 0
+        val allBooks = bookDao.getAllBooksDirect()
+        val activeCoverPaths = allBooks.mapNotNull { it.coverImagePath }.toSet()
+        
+        // 1. カバー画像フォルダの孤立ファイル削除
+        val coversDir = File(context.filesDir, "covers")
+        if (coversDir.exists() && coversDir.isDirectory) {
+            coversDir.listFiles()?.forEach { file ->
+                if (!activeCoverPaths.contains(file.absolutePath)) {
+                    if (file.delete()) deletedCount++
+                }
+            }
         }
         
+        // 2. 一時展開CBZキャッシュのクリーンアップ
+        val cbzTempDir = File(context.cacheDir, "cbz_temp")
+        if (cbzTempDir.exists() && cbzTempDir.isDirectory) {
+            cbzTempDir.listFiles()?.forEach { file ->
+                if (file.delete()) deletedCount++
+            }
+        }
+        
+        deletedCount
+    }
+
+    /**
+     * 読書時間（秒）および読書文字数を集計し、本日・昨日・累計・過去365日履歴JSONに安全に加算・保存する。
+     * - 日付（LocalDate）ベースで正確に分離し、過去データの引き継ぎ誤りを防止。
+     * - 1日あたり最大24時間(86400秒)のクランプガードにより異常値を防止。
+     */
+    suspend fun incrementReadingStats(seconds: Long, charactersCount: Long = 0L) = withContext(Dispatchers.IO) {
+        val settings = getAppSettingsDirect() ?: AppSettings()
+        val today = java.time.LocalDate.now()
+        val todayStr = today.toString()
+        val yesterdayStr = today.minusDays(1).toString()
+
         val historyJsonStr = settings.statsReadingTimeHistoryJson
         val historyJson = try {
             org.json.JSONObject(historyJsonStr)
         } catch (e: Exception) {
             org.json.JSONObject()
         }
-        
+
+        // 1日の上限を24時間(86400秒)にクランプ
         val currentTodayVal = if (historyJson.has(todayStr)) historyJson.getLong(todayStr) else 0L
-        historyJson.put(todayStr, currentTodayVal + seconds)
-        
+        val newTodaySeconds = (currentTodayVal + seconds).coerceAtMost(86400L)
+        historyJson.put(todayStr, newTodaySeconds)
+
+        // 過去の日付データで異常値（86400秒超）があればクランプして修正
+        val yesterdaySeconds = (if (historyJson.has(yesterdayStr)) historyJson.getLong(yesterdayStr) else 0L).coerceAtMost(86400L)
+        if (historyJson.has(yesterdayStr) && historyJson.getLong(yesterdayStr) > 86400L) {
+            historyJson.put(yesterdayStr, yesterdaySeconds)
+        }
+
         if (historyJson.length() > 365) {
             val keys = mutableListOf<String>()
             val keyIterator = historyJson.keys()
@@ -614,10 +693,10 @@ class BookRepository(
                 historyJson.remove(keyToRemove)
             }
         }
-        
+
         val updated = settings.copy(
-            statsReadingTimeToday = newTodayTime + seconds,
-            statsReadingTimeYesterday = newYesterdayTime,
+            statsReadingTimeToday = newTodaySeconds,
+            statsReadingTimeYesterday = yesterdaySeconds,
             statsReadingTimeCumulative = settings.statsReadingTimeCumulative + seconds,
             statsLastActiveDay = todayStr,
             statsReadCharacters = settings.statsReadCharacters + charactersCount,
@@ -627,11 +706,3 @@ class BookRepository(
         cc.namekuji.tumugi.widget.ReadingTimeWidgetProvider.triggerUpdate(context)
     }
 }
-
-data class BackupData(
-    val version: Int,
-    val settings: AppSettings,
-    val folders: List<Folder>,
-    val books: List<Book>,
-    val bookmarks: List<Bookmark>
-)

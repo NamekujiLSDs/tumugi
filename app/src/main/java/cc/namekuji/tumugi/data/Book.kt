@@ -31,8 +31,33 @@ data class Book(
     val encoding: String? = null,
     val directionOverride: String? = null,
     val tags: String = "",
-    val isFavorite: Boolean = false
-)
+    val isFavorite: Boolean = false,
+    val chapterProgressJson: String = "{}",
+    val seriesTitle: String? = null,
+    val seriesNumber: Float? = null,
+    val publisher: String? = null,
+    val description: String? = null,
+    val fileSize: Long = 0L,
+    val addedAt: Long = System.currentTimeMillis()
+) {
+    fun getChapterProgress(chapterIndex: Int): Float? {
+        if (chapterProgressJson.isBlank() || chapterProgressJson == "{}") return null
+        return try {
+            val key = "\"$chapterIndex\":"
+            val idx = chapterProgressJson.indexOf(key)
+            if (idx != -1) {
+                val start = idx + key.length
+                var end = start
+                while (end < chapterProgressJson.length && (chapterProgressJson[end].isDigit() || chapterProgressJson[end] == '.' || chapterProgressJson[end] == '-')) {
+                    end++
+                }
+                chapterProgressJson.substring(start, end).trim().toFloatOrNull()
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
 
 class Converters {
     @TypeConverter

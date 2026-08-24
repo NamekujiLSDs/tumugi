@@ -14,7 +14,11 @@ data class EpubBookInfo(
     val author: String,
     val opfFolder: String,
     val chapters: List<EpubChapter>,
-    val coverImagePath: String? = null
+    val coverImagePath: String? = null,
+    val publisher: String? = null,
+    val description: String? = null,
+    val seriesTitle: String? = null,
+    val seriesNumber: Float? = null
 )
 
 data class EpubChapter(
@@ -80,6 +84,10 @@ object EpubParser {
     fun parse(filePath: String, context: Context? = null, bookId: String? = null): EpubBookInfo {
         var title = "Unknown Title"
         var author = "Unknown Author"
+        var publisher: String? = null
+        var description: String? = null
+        var seriesTitle: String? = null
+        var seriesNumber: Float? = null
         var opfFolder = ""
         var coverPath: String? = null
         val chapters = mutableListOf<EpubChapter>()
@@ -120,12 +128,39 @@ object EpubParser {
                 // メタデータの取得
                 val titleNodes = doc.getElementsByTagName("dc:title")
                 if (titleNodes.length > 0) {
-                    title = titleNodes.item(0).textContent
+                    title = titleNodes.item(0).textContent.trim()
                 }
                 
                 val creatorNodes = doc.getElementsByTagName("dc:creator")
                 if (creatorNodes.length > 0) {
-                    author = creatorNodes.item(0).textContent
+                    author = creatorNodes.item(0).textContent.trim()
+                }
+
+                val publisherNodes = doc.getElementsByTagName("dc:publisher")
+                if (publisherNodes.length > 0) {
+                    publisher = publisherNodes.item(0).textContent.trim()
+                }
+
+                val descriptionNodes = doc.getElementsByTagName("dc:description")
+                if (descriptionNodes.length > 0) {
+                    description = descriptionNodes.item(0).textContent.trim()
+                }
+
+                // Calibre / EPUB3 シリーズ情報
+                val metaNodes = doc.getElementsByTagName("meta")
+                for (i in 0 until metaNodes.length) {
+                    val meta = metaNodes.item(i) as Element
+                    val name = meta.getAttribute("name")
+                    val property = meta.getAttribute("property")
+                    val content = meta.getAttribute("content")
+
+                    if (name.equals("calibre:series", ignoreCase = true) || property.equals("belongs-to-collection", ignoreCase = true)) {
+                        seriesTitle = if (content.isNotEmpty()) content else meta.textContent.trim()
+                    }
+                    if (name.equals("calibre:series_index", ignoreCase = true) || property.equals("group-position", ignoreCase = true)) {
+                        val numStr = if (content.isNotEmpty()) content else meta.textContent.trim()
+                        seriesNumber = numStr.toFloatOrNull()
+                    }
                 }
                 
                 // マニフェストの取得 (id -> href)
@@ -253,7 +288,7 @@ object EpubParser {
             title = file.nameWithoutExtension
         }
 
-        return EpubBookInfo(title, author, opfFolder, chapters, coverPath)
+        return EpubBookInfo(title, author, opfFolder, chapters, coverPath, publisher, description, seriesTitle, seriesNumber)
     }
 
     private fun parseContainerForOpfPath(inputStream: InputStream): String {

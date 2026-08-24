@@ -112,7 +112,14 @@ data class AppSettings(
     val epubEnableNightEyeStrainMode: Boolean = false,
     val cbzEnableBlueLightFilter: Boolean = false,
     val cbzBlueLightFilterOpacity: Float = 0.15f,
-    val cbzEnableNightEyeStrainMode: Boolean = false
+    val cbzEnableNightEyeStrainMode: Boolean = false,
+    val enableDynamicColor: Boolean = false,
+    val isOledPureBlack: Boolean = false,
+    val bookshelfGridColumns: Int = 0,
+    val ttsSpeed: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val enableEdgeGestures: Boolean = true,
+    val epubSpreadMode: Int = 0
 )
 
 class SettingsConverters {

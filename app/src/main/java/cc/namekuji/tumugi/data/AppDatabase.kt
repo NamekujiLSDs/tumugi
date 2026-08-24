@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [Folder::class, Book::class, AppSettings::class, Bookmark::class],
-    version = 18,
+    version = 20,
     exportSchema = false
 )
 @TypeConverters(Converters::class, SettingsConverters::class)
@@ -219,6 +219,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN chapterProgressJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN seriesTitle TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN seriesNumber REAL")
+                db.execSQL("ALTER TABLE books ADD COLUMN publisher TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN description TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN fileSize INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE books ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE bookmarks ADD COLUMN colorHex TEXT NOT NULL DEFAULT '#FFEB3B'")
+                db.execSQL("ALTER TABLE bookmarks ADD COLUMN isHighlight INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN enableDynamicColor INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN isOledPureBlack INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN bookshelfGridColumns INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN ttsSpeed REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN ttsPitch REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN enableEdgeGestures INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN epubSpreadMode INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -231,7 +259,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                     MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
                     MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-                    MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
+                    MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
+                    MIGRATION_18_19, MIGRATION_19_20
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

@@ -9,7 +9,12 @@ import java.util.zip.ZipFile
 data class CbzBookInfo(
     val title: String,
     val imagePaths: List<String>,
-    val coverImagePath: String? = null
+    val coverImagePath: String? = null,
+    val author: String? = null,
+    val publisher: String? = null,
+    val description: String? = null,
+    val seriesTitle: String? = null,
+    val seriesNumber: Float? = null
 )
 
 object CbzParser {
@@ -58,12 +63,65 @@ object CbzParser {
 
     fun parse(context: Context, bookId: String, filePath: String, originalTitle: String? = null): CbzBookInfo {
         val file = File(filePath)
-        val title = originalTitle ?: file.nameWithoutExtension
+        var title = originalTitle ?: file.nameWithoutExtension
+        var author: String? = null
+        var publisher: String? = null
+        var description: String? = null
+        var seriesTitle: String? = null
+        var seriesNumber: Float? = null
+
         val imagePaths = mutableListOf<String>()
         val coverPath = extractCover(context, bookId, filePath)
 
         try {
             val zipFile = ZipFile(filePath)
+
+            // ComicInfo.xml のパース
+            val comicInfoEntry = zipFile.getEntry("ComicInfo.xml") ?: {
+                var found: java.util.zip.ZipEntry? = null
+                val entries = zipFile.entries()
+                while (entries.hasMoreElements()) {
+                    val next = entries.nextElement()
+                    if (next.name.equals("ComicInfo.xml", ignoreCase = true)) {
+                        found = next
+                        break
+                    }
+                }
+                found
+            }()
+
+            if (comicInfoEntry != null) {
+                try {
+                    val input = zipFile.getInputStream(comicInfoEntry)
+                    val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                    val builder = factory.newDocumentBuilder()
+                    val doc = builder.parse(input)
+                    input.close()
+
+                    val seriesNodes = doc.getElementsByTagName("Series")
+                    if (seriesNodes.length > 0) seriesTitle = seriesNodes.item(0).textContent.trim()
+
+                    val numNodes = doc.getElementsByTagName("Number")
+                    if (numNodes.length > 0) seriesNumber = numNodes.item(0).textContent.trim().toFloatOrNull()
+
+                    val titleNodes = doc.getElementsByTagName("Title")
+                    if (titleNodes.length > 0 && titleNodes.item(0).textContent.isNotBlank()) {
+                        title = titleNodes.item(0).textContent.trim()
+                    }
+
+                    val writerNodes = doc.getElementsByTagName("Writer")
+                    if (writerNodes.length > 0) author = writerNodes.item(0).textContent.trim()
+
+                    val summaryNodes = doc.getElementsByTagName("Summary")
+                    if (summaryNodes.length > 0) description = summaryNodes.item(0).textContent.trim()
+
+                    val publisherNodes = doc.getElementsByTagName("Publisher")
+                    if (publisherNodes.length > 0) publisher = publisherNodes.item(0).textContent.trim()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to parse ComicInfo.xml for $bookId", e)
+                }
+            }
+
             val entries = zipFile.entries()
             val validEntries = mutableListOf<java.util.zip.ZipEntry>()
 
@@ -90,7 +148,7 @@ object CbzParser {
             Log.e(TAG, "Error parsing CBZ: ${e.message}", e)
         }
 
-        return CbzBookInfo(title, imagePaths, coverPath)
+        return CbzBookInfo(title, imagePaths, coverPath, author, publisher, description, seriesTitle, seriesNumber)
     }
 
     fun getPageFile(context: Context, virtualPath: String): File? {

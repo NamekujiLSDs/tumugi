@@ -46,10 +46,32 @@ class SettingsViewModel(private val repository: BookRepository) : ViewModel() {
         }
     }
 
+    fun cleanupOrphanedCovers(context: Context, onResult: (Int) -> Unit) {
+        viewModelScope.launch {
+            val count = repository.cleanupOrphanedCache()
+            calculateCacheSize(context)
+            onResult(count)
+        }
+    }
+
     fun factoryReset(context: Context) {
         viewModelScope.launch {
             repository.updateAppSettings(AppSettings())
             calculateCacheSize(context)
+        }
+    }
+
+    fun resetReadingStats() {
+        viewModelScope.launch {
+            val current = appSettings.value
+            val reset = current.copy(
+                statsReadingTimeToday = 0L,
+                statsReadingTimeYesterday = 0L,
+                statsReadingTimeCumulative = 0L,
+                statsReadCharacters = 0L,
+                statsReadingTimeHistoryJson = "{}"
+            )
+            repository.updateAppSettings(reset)
         }
     }
 

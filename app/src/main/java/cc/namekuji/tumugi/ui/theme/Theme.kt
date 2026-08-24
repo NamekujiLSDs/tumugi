@@ -1,23 +1,26 @@
 package cc.namekuji.tumugi.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import cc.namekuji.tumugi.data.ThemeMode
-
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
 
 val SoftShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
@@ -36,76 +39,62 @@ fun isColorLight(color: Color): Boolean {
 }
 
 fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boolean): ColorScheme {
-    val resolvedAccent = if (accentColorHex.lowercase() == "#6650a4") {
-        if (isDark) "#ffffff" else "#000000"
+    val defaultAccentHex = if (isDark) "#3B82F6" else "#2563EB"
+    val resolvedAccent = if (accentColorHex.isBlank() || accentColorHex == "#000000" && !isDark) {
+        defaultAccentHex
     } else accentColorHex
 
-    var primaryColor = try {
+    val primaryColor = try {
         Color(android.graphics.Color.parseColor(resolvedAccent))
     } catch (e: Exception) {
-        if (isDark) Color.White else Color.Black
-    }
-
-    if (isDark && (resolvedAccent == "#000000" || resolvedAccent.lowercase() == "#111111")) {
-        primaryColor = Color.White
-    }
-    if (!isDark && resolvedAccent.lowercase() == "#ffffff") {
-        primaryColor = Color.Black
+        if (isDark) ModernBlue else Color(0xFF2563EB)
     }
 
     val onPrimaryColor = if (isColorLight(primaryColor)) Color.Black else Color.White
 
     return if (isBlack) {
         darkColorScheme(
-            primary = Color(0xFFE4E4E7),
-            onPrimary = Color(0xFF18181B),
-            primaryContainer = Color(0xFFE2E2E2),
-            onPrimaryContainer = Color(0xFF636565),
-            secondary = Color(0xFFC6C6CF),
-            onSecondary = Color(0xFF2F3037),
-            secondaryContainer = Color(0xFF45464E),
-            onSecondaryContainer = Color(0xFFB4B4BD),
-            tertiary = Color(0xFFE4E4E7),
-            onTertiary = Color(0xFF303037),
-            tertiaryContainer = Color(0xFFE3E1EA),
-            onTertiaryContainer = Color(0xFF64646B),
+            primary = primaryColor,
+            onPrimary = onPrimaryColor,
+            primaryContainer = primaryColor.copy(alpha = 0.2f),
+            onPrimaryContainer = primaryColor,
+            secondary = Color(0xFF818CF8),
+            onSecondary = Color.Black,
+            secondaryContainer = Color(0xFF1E1B4B),
+            onSecondaryContainer = Color(0xFFC7D2FE),
             background = Color.Black,
-            onBackground = Color(0xFFE5E1E4),
+            onBackground = ModernTextPrimary,
             surface = Color(0xFF09090B),
-            onSurface = Color(0xFFE5E1E4),
-            surfaceVariant = Color(0xFF131315),
-            onSurfaceVariant = Color(0xFFC4C7C8),
+            onSurface = ModernTextPrimary,
+            surfaceVariant = Color(0xFF141416),
+            onSurfaceVariant = ModernTextSecondary,
             outline = Color(0xFF27272A),
-            outlineVariant = Color(0xFF444748),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
+            outlineVariant = Color(0xFF3F3F46),
+            error = ModernDanger,
+            onError = Color.White,
             errorContainer = Color(0xFF93000A),
             onErrorContainer = Color(0xFFFFDAD6)
         )
     } else if (isDark) {
         darkColorScheme(
-            primary = Color(0xFFE4E4E7),
-            onPrimary = Color(0xFF18181B),
-            primaryContainer = Color(0xFFE2E2E2),
-            onPrimaryContainer = Color(0xFF636565),
-            secondary = Color(0xFFC6C6CF),
-            onSecondary = Color(0xFF2F3037),
-            secondaryContainer = Color(0xFF45464E),
-            onSecondaryContainer = Color(0xFFB4B4BD),
-            tertiary = Color(0xFFE4E4E7),
-            onTertiary = Color(0xFF303037),
-            tertiaryContainer = Color(0xFFE3E1EA),
-            onTertiaryContainer = Color(0xFF64646B),
-            background = Color(0xFF09090B),
-            onBackground = Color(0xFFE5E1E4),
-            surface = Color(0xFF131315),
-            onSurface = Color(0xFFE5E1E4),
-            surfaceVariant = Color(0xFF18181B),
-            onSurfaceVariant = Color(0xFFC4C7C8),
-            outline = Color(0xFF27272A),
-            outlineVariant = Color(0xFF444748),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
+            primary = primaryColor,
+            onPrimary = onPrimaryColor,
+            primaryContainer = primaryColor.copy(alpha = 0.2f),
+            onPrimaryContainer = primaryColor,
+            secondary = Color(0xFF818CF8),
+            onSecondary = Color.Black,
+            secondaryContainer = Color(0xFF1E1B4B),
+            onSecondaryContainer = Color(0xFFC7D2FE),
+            background = ModernDarkBg,
+            onBackground = ModernTextPrimary,
+            surface = ModernDarkSurface,
+            onSurface = ModernTextPrimary,
+            surfaceVariant = ModernDarkCard,
+            onSurfaceVariant = ModernTextSecondary,
+            outline = ModernDarkLine,
+            outlineVariant = Color(0xFF4B5563),
+            error = ModernDanger,
+            onError = Color.White,
             errorContainer = Color(0xFF93000A),
             onErrorContainer = Color(0xFFFFDAD6)
         )
@@ -115,23 +104,20 @@ fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boole
             onPrimary = onPrimaryColor,
             primaryContainer = primaryColor.copy(alpha = 0.12f),
             onPrimaryContainer = primaryColor,
-            secondary = primaryColor.copy(alpha = 0.8f),
-            onSecondary = onPrimaryColor,
-            secondaryContainer = primaryColor.copy(alpha = 0.08f),
-            onSecondaryContainer = primaryColor,
-            tertiary = primaryColor.copy(alpha = 0.6f),
-            onTertiary = onPrimaryColor,
-            tertiaryContainer = primaryColor.copy(alpha = 0.04f),
-            onTertiaryContainer = primaryColor,
-            background = Color.White,
-            onBackground = Color(0xFF212121),
-            surface = Color(0xFFF5F5F5),
-            onSurface = Color(0xFF212121),
-            surfaceVariant = Color(0xFFEEEEEE),
-            onSurfaceVariant = Color(0xFF757575),
-            outline = Color(0xFFBDBDBD),
-            error = Color(0xFFBA1A1A),
-            onError = Color(0xFFFFFFFF),
+            secondary = Color(0xFF4F46E5),
+            onSecondary = Color.White,
+            secondaryContainer = Color(0xFFEEF2FF),
+            onSecondaryContainer = Color(0xFF312E81),
+            background = Color(0xFFF2F2F7),
+            onBackground = Color(0xFF1C1C1E),
+            surface = Color.White,
+            onSurface = Color(0xFF1C1C1E),
+            surfaceVariant = Color(0xFFF9FAFB),
+            onSurfaceVariant = Color(0xFF6B7280),
+            outline = Color(0xFFE5E7EB),
+            outlineVariant = Color(0xFFD1D5DB),
+            error = ModernDanger,
+            onError = Color.White,
             errorContainer = Color(0xFFFFDAD6),
             onErrorContainer = Color(0xFF410002)
         )
@@ -142,17 +128,37 @@ fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boole
 fun TumugiTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accentColorHex: String = "#000000",
+    enableDynamicColor: Boolean = false,
+    isOledPureBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val isSystemDark = isSystemInDarkTheme()
-    val (isDark, isBlack) = when (themeMode) {
-        ThemeMode.LIGHT -> false to false
-        ThemeMode.DARK -> true to false
-        ThemeMode.BLACK -> true to true
-        ThemeMode.SYSTEM -> isSystemDark to false
+    val isDark = when (themeMode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.BLACK -> true
+        ThemeMode.SYSTEM -> isSystemDark
     }
+    val isBlack = themeMode == ThemeMode.BLACK || (isDark && isOledPureBlack)
 
-    val colorScheme = getCustomColorScheme(accentColorHex, isDark, isBlack)
+    val colorScheme = when {
+        enableDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (isDark) {
+                val dynamic = dynamicDarkColorScheme(context)
+                if (isBlack) {
+                    dynamic.copy(
+                        background = Color.Black,
+                        surface = Color(0xFF09090B),
+                        surfaceVariant = Color(0xFF131315)
+                    )
+                } else dynamic
+            } else {
+                dynamicLightColorScheme(context)
+            }
+        }
+        else -> getCustomColorScheme(accentColorHex, isDark, isBlack)
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

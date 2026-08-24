@@ -15,20 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -47,11 +41,14 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import cc.namekuji.tumugi.data.*
 import cc.namekuji.tumugi.ui.sync.FolderSyncViewModel
+import cc.namekuji.tumugi.ui.theme.TumugiDanger
+import cc.namekuji.tumugi.ui.theme.TumugiMuted
+import cc.namekuji.tumugi.ui.theme.isColorLight
 import kotlinx.coroutines.launch
 import java.io.File
 
 enum class SettingsCategory {
-    GENERAL, SYNC, READER, EPUB, CBZ, WIDGET, SYSTEM
+    GENERAL, SYNC, READER, EPUB, WIDGET, SYSTEM
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,40 +176,38 @@ fun SettingsScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = if (activeCategory == null) "Settings" else when (activeCategory!!) {
-                                SettingsCategory.GENERAL -> "General Settings"
-                                SettingsCategory.SYNC -> "Library Sync"
-                                SettingsCategory.READER -> "Reader Configuration"
-                                SettingsCategory.EPUB -> "EPUB Layout Settings"
-                                SettingsCategory.CBZ -> "CBZ Comic Settings"
-                                SettingsCategory.WIDGET -> "Widget Settings"
-                                SettingsCategory.SYSTEM -> "System & Stats"
+                            text = when (activeCategory) {
+                                null -> "設定"
+                                SettingsCategory.GENERAL -> "全般・表示設定"
+                                SettingsCategory.SYNC -> "ライブラリ同期"
+                                SettingsCategory.READER -> "読書操作・連携"
+                                SettingsCategory.EPUB -> "EPUB 読書設定"
+                                SettingsCategory.WIDGET -> "ウィジェット設定"
+                                SettingsCategory.SYSTEM -> "統計・データ管理"
                             },
+                            fontFamily = null,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
+                            style = if (activeCategory == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
                         )
                     },
                     navigationIcon = {
-                        if (activeCategory == null) {
-                            IconButton(onClick = onMenuClick) {
-                                Icon(imageVector = Icons.Default.Menu, contentDescription = "メニュー", tint = MaterialTheme.colorScheme.primary)
-                            }
-                        } else {
+                        if (activeCategory != null) {
                             IconButton(onClick = { activeCategory = null }) {
-                                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "戻る", tint = MaterialTheme.colorScheme.primary)
+                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        navigationIconContentColor = MaterialTheme.colorScheme.primary
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface
                     )
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), thickness = 1.dp)
             }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        contentWindowInsets = WindowInsets(0.dp),
         modifier = modifier
     ) { innerPadding ->
         if (settings == null) {
@@ -230,31 +225,28 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             if (activeCategory == null) {
                 // ── メインカテゴリ選択メニュー ──
-                CategoryCard("全般設定 (General)", "起動画面、お気に入りピン留め、テーマ、ディスプレイ、画面ロックなどの共通設定") {
+                CategoryCard("全般・表示設定", "テーマ、アクセントカラー、ディスプレイ、回転ロックなどの共通設定", Icons.Default.Tune) {
                     activeCategory = SettingsCategory.GENERAL
                 }
-                CategoryCard("ライブラリ同期 (Sync)", "書籍ソースフォルダの登録、同期ステータスの確認、ライブラリスキャン") {
+                CategoryCard("ライブラリ同期", "書籍ソースフォルダの登録、同期ステータスの確認、ライブラリスキャン", Icons.Default.Sync) {
                     activeCategory = SettingsCategory.SYNC
                 }
-                CategoryCard("読書操作・連携 (Reader Controls)", "タップ領域判定、音量キー操作、クイックメニュータイル設定") {
+                CategoryCard("読書操作・連携", "タップ領域判定、音量キー操作、クイックメニュータイル設定", Icons.Default.TouchApp) {
                     activeCategory = SettingsCategory.READER
                 }
-                CategoryCard("EPUB 読書設定 (EPUB layout)", "表示方向、フォントサイズ、行間、余白、ルビ、カスタムCSSなどの小説設定") {
+                CategoryCard("EPUB 読書設定", "表示方向、フォントサイズ、行間、余白、ルビ、カスタムCSSなどの小説設定", Icons.AutoMirrored.Filled.MenuBook) {
                     activeCategory = SettingsCategory.EPUB
                 }
-                CategoryCard("CBZ 読書設定 (CBZ Comic)", "読み進め方向、見開き、余白トリミング、グレースケールなどのコミック設定") {
-                    activeCategory = SettingsCategory.CBZ
-                }
-                CategoryCard("ウィジェット設定 (Widget Settings)", "ホーム画面ウィジェットの書籍並べ替え順、お気に入りピン留めなどの設定") {
+                CategoryCard("ウィジェット設定", "ホーム画面ウィジェットの書籍並べ替え順、お気に入りピン留めなどの設定", Icons.Default.Widgets) {
                     activeCategory = SettingsCategory.WIDGET
                 }
-                CategoryCard("統計・メンテナンス (System & Stats)", "読書統計（期間別表示）、キャッシュクリア、バックアップ＆復元、リセット") {
+                CategoryCard("統計・データ管理", "読書統計、キャッシュクリア、バックアップ＆復元、リセット", Icons.Default.Analytics) {
                     activeCategory = SettingsCategory.SYSTEM
                 }
             } else {
@@ -266,18 +258,16 @@ fun SettingsScreen(
                         DropdownSettingRow(
                             title = "起動時の初期画面",
                             currentLabel = when (currentSettings.startupScreen) {
-                                "BOOKSHELF_ALL" -> "本棚 (すべて)"
-                                "BOOKSHELF_EPUB" -> "本棚 (EPUB)"
-                                "BOOKSHELF_CBZ" -> "本棚 (CBZ)"
-                                "HISTORY" -> "履歴"
+                                "BOOKSHELF_ALL" -> "本棚（すべて）"
+                                "BOOKSHELF_EPUB" -> "本棚（小説）"
+                                "HISTORY" -> "読書履歴"
                                 "RESUME_LAST" -> "最後に読んでいた本"
-                                else -> "本棚 (すべて)"
+                                else -> "本棚（すべて）"
                             },
                             options = listOf(
-                                "本棚 (すべて)" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "BOOKSHELF_ALL")) },
-                                "本棚 (EPUB)" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "BOOKSHELF_EPUB")) },
-                                "本棚 (CBZ)" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "BOOKSHELF_CBZ")) },
-                                "履歴" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "HISTORY")) },
+                                "本棚（すべて）" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "BOOKSHELF_ALL")) },
+                                "本棚（小説）" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "BOOKSHELF_EPUB")) },
+                                "読書履歴" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "HISTORY")) },
                                 "最後に読んでいた本" to { viewModel.updateSettings(currentSettings.copy(startupScreen = "RESUME_LAST")) }
                             )
                         )
@@ -317,6 +307,79 @@ fun SettingsScreen(
                                 "ブラック (AMOLED)" to { viewModel.updateSettings(currentSettings.copy(themeMode = ThemeMode.BLACK)) }
                             )
                         )
+
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            SettingSwitchRow(
+                                title = "Material You (システム動的カラー)",
+                                checked = currentSettings.enableDynamicColor,
+                                onCheckedChange = { viewModel.updateSettings(currentSettings.copy(enableDynamicColor = it)) }
+                            )
+                        }
+
+                        // Accent Color Palette Picker
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(
+                                text = "アクセントカラー設定",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (currentSettings.enableDynamicColor) "※Material Youが優先されます" else "UIの強調色を選択できます",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val colorPresets = listOf(
+                                "#3B82F6" to "ブルー",
+                                "#6366F1" to "インディゴ",
+                                "#10B981" to "エメラルド",
+                                "#F43F5E" to "ローズ",
+                                "#F59E0B" to "アンバー",
+                                "#8B5CF6" to "パープル",
+                                "#06B6D4" to "シアン",
+                                "#64748B" to "スレート"
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                colorPresets.forEach { (hex, name) ->
+                                    val parsedColor = try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { Color.Gray }
+                                    val isSelected = currentSettings.uiAccentColor.equals(hex, ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(parsedColor)
+                                            .border(
+                                                BorderStroke(
+                                                    if (isSelected) 2.5.dp else 1.dp,
+                                                    if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                                ),
+                                                CircleShape
+                                            )
+                                            .clickable {
+                                                viewModel.updateSettings(currentSettings.copy(uiAccentColor = hex, enableDynamicColor = false))
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = name,
+                                                tint = if (isColorLight(parsedColor)) Color.Black else Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
 
                         SettingSwitchRow(
                             title = "フルスクリーン表示 (ステータスバー等を非表示)",
@@ -519,111 +582,83 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Button(
+                                Button(
                                 onClick = { folderPickerLauncher.launch(null) },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.height(32.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                modifier = Modifier.height(34.dp)
                             ) {
-                                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("同期フォルダを追加", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("同期フォルダを追加", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Technical Table Layout for Directories
-                        Card(
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier
-                                .heightIn(max = 240.dp)
-                                .fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Row(
+                        // Folder Cards List
+                        if (syncSettings.bookSourceFolderUris.isEmpty()) {
+                            Card(
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surface)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "フォルダパス",
-                                        modifier = Modifier.weight(0.6f),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "状態",
-                                        modifier = Modifier.weight(0.25f),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "操作",
-                                        modifier = Modifier.weight(0.15f),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = "同期対象のフォルダが登録されていません。\n右上の「同期フォルダを追加」から登録してください。",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.End
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 18.sp
                                     )
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                syncSettings.bookSourceFolderUris.forEach { uriStr ->
+                                    val folderName = folderNamesMap[uriStr] ?: "不明なフォルダ"
+                                    var showDetails by remember { mutableStateOf(false) }
 
-                                if (syncSettings.bookSourceFolderUris.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center
+                                    Card(
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            text = "同期対象のフォルダが登録されていません。\n右上の「同期フォルダを追加」から登録してください。",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 12.sp,
-                                            textAlign = TextAlign.Center,
-                                            lineHeight = 16.sp
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        items(syncSettings.bookSourceFolderUris) { uriStr ->
-                                            val folderName = folderNamesMap[uriStr] ?: "不明なフォルダ"
-                                            Column {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Column(modifier = Modifier.weight(0.6f)) {
-                                                        Text(
-                                                            text = folderName,
-                                                            fontWeight = FontWeight.Bold,
-                                                            fontSize = 13.sp,
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Spacer(modifier = Modifier.height(1.dp))
-                                                        Text(
-                                                            text = uriStr,
-                                                            fontSize = 10.sp,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Folder,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = folderName,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Spacer(modifier = Modifier.height(2.dp))
                                                     Row(
-                                                        modifier = Modifier.weight(0.25f),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                     ) {
@@ -636,7 +671,7 @@ fun SettingsScreen(
                                                             Text(
                                                                 text = "スキャン中",
                                                                 fontSize = 11.sp,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                color = MaterialTheme.colorScheme.primary
                                                             )
                                                         } else {
                                                             Icon(
@@ -646,30 +681,55 @@ fun SettingsScreen(
                                                                 modifier = Modifier.size(12.dp)
                                                             )
                                                             Text(
-                                                                text = "同期済み",
+                                                                text = "同期監視中",
                                                                 fontSize = 11.sp,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier.weight(0.15f),
-                                                        contentAlignment = Alignment.CenterEnd
-                                                    ) {
-                                                        IconButton(
-                                                            onClick = { syncViewModel.removeSourceFolder(uriStr) },
-                                                            modifier = Modifier.size(24.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Close,
-                                                                contentDescription = "削除",
-                                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                                                modifier = Modifier.size(14.dp)
+                                                                color = Color(0xFF10B981)
                                                             )
                                                         }
                                                     }
                                                 }
-                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
+
+                                                IconButton(
+                                                    onClick = { syncViewModel.removeSourceFolder(uriStr) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = "フォルダ登録解除",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            // Expandable raw URI details toggle
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .clickable { showDetails = !showDetails }
+                                                    .padding(vertical = 2.dp, horizontal = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = if (showDetails) "詳細パスを隠す ▲" else "詳細パスを表示 ▼",
+                                                    fontSize = 10.5.sp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+
+                                            if (showDetails) {
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = uriStr,
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    lineHeight = 14.sp,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
+                                                        .padding(8.dp)
+                                                )
                                             }
                                         }
                                     }
@@ -681,9 +741,9 @@ fun SettingsScreen(
 
                         if (scanResult != null || scanProgress != null) {
                             Card(
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                shape = MaterialTheme.shapes.small,
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -707,8 +767,7 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = if (isScanning && scanProgress != null) scanProgress!! else (scanResult ?: ""),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -722,7 +781,11 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(44.dp),
-                            shape = MaterialTheme.shapes.small
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             if (isScanning) {
                                 CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -735,49 +798,75 @@ fun SettingsScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                        var showReScanConfirm by remember { mutableStateOf(false) }
-                        OutlinedButton(
-                            onClick = { showReScanConfirm = true },
-                            enabled = !isScanning && syncSettings.bookSourceFolderUris.isNotEmpty(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp),
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        // ── 危険ゾーン (Danger Zone) ──
+                        Card(
+                            border = BorderStroke(1.dp, TumugiDanger.copy(alpha = 0.4f)),
+                            colors = CardDefaults.cardColors(containerColor = TumugiDanger.copy(alpha = 0.08f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("本棚を初期化してフル再スキャン", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "危険な操作 / 本棚の初期化",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TumugiDanger
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "本棚のデータベースとキャッシュをリセットし、同期フォルダからすべての書籍を最初から再登録します。",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 15.sp
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
 
-                        if (showReScanConfirm) {
-                            AlertDialog(
-                                onDismissRequest = { showReScanConfirm = false },
-                                shape = MaterialTheme.shapes.medium,
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                title = { Text("初期化とフル再スキャン", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall) },
-                                text = { Text("本棚のすべてのフォルダ、書籍コピー、および読書進捗・履歴が完全に初期化（削除）されます。同期フォルダから書籍をフルスキャンし直します。よろしいですか？", fontSize = 12.sp) },
-                                confirmButton = {
-                                    Button(
-                                        onClick = {
-                                            showReScanConfirm = false
-                                            syncViewModel.startReScanFromScratch()
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White),
-                                        shape = MaterialTheme.shapes.small
-                                    ) {
-                                        Text("実行", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showReScanConfirm = false }) {
-                                        Text("キャンセル")
-                                    }
+                                var showReScanConfirm by remember { mutableStateOf(false) }
+                                Button(
+                                    onClick = { showReScanConfirm = true },
+                                    enabled = !isScanning && syncSettings.bookSourceFolderUris.isNotEmpty(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = TumugiDanger,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("本棚を初期化してフル再スキャン", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                 }
-                            )
+
+                                if (showReScanConfirm) {
+                                    AlertDialog(
+                                        onDismissRequest = { showReScanConfirm = false },
+                                        shape = MaterialTheme.shapes.medium,
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        title = { Text("初期化とフル再スキャン", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall) },
+                                        text = { Text("本棚のすべてのフォルダ、書籍コピー、および読書進捗・履歴が完全に初期化（削除）されます。同期フォルダから書籍をフルスキャンし直します。よろしいですか？", fontSize = 12.sp) },
+                                        confirmButton = {
+                                            Button(
+                                                onClick = {
+                                                    showReScanConfirm = false
+                                                    syncViewModel.startReScanFromScratch()
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = TumugiDanger)
+                                            ) {
+                                                Text("初期化して再スキャン", color = Color.White)
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { showReScanConfirm = false }) {
+                                                Text("キャンセル")
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -1267,94 +1356,6 @@ fun SettingsScreen(
                         )
                     }
 
-                    SettingsCategory.CBZ -> {
-                        // ── 5. CBZコミック設定 ──
-                        SectionHeader(title = "CBZ 表示レイアウト")
-
-                        DropdownSettingRow(
-                            title = "コミック読み進め方向",
-                            currentLabel = when (currentSettings.cbzDirection) {
-                                CbzDirection.LTR -> "左から右 (LTR)"
-                                CbzDirection.RTL -> "右から左 (RTL - 通常の和書マンガ)"
-                            },
-                            options = listOf(
-                                "左から右 (LTR)" to { viewModel.updateSettings(currentSettings.copy(cbzDirection = CbzDirection.LTR)) },
-                                "右から左 (RTL - 通常の和書マンガ)" to { viewModel.updateSettings(currentSettings.copy(cbzDirection = CbzDirection.RTL)) }
-                            )
-                        )
-
-                        DropdownSettingRow(
-                            title = "画像スケーリング描画品質",
-                            currentLabel = when (currentSettings.cbzScaleAlgorithm) {
-                                1 -> "バイリニア (滑らか)"
-                                2 -> "バイキュービック (高画質・やや重)"
-                                else -> "ニアレストネイバー (高速・ドット絵向け)"
-                            },
-                            options = listOf(
-                                "ニアレストネイバー (高速)" to { viewModel.updateSettings(currentSettings.copy(cbzScaleAlgorithm = 0)) },
-                                "バイリニア (滑らか)" to { viewModel.updateSettings(currentSettings.copy(cbzScaleAlgorithm = 1)) },
-                                "バイキュービック (高画質)" to { viewModel.updateSettings(currentSettings.copy(cbzScaleAlgorithm = 2)) }
-                            )
-                        )
-
-                        SettingSwitchRow(
-                            title = "横画面での自動見開き2ページ表示",
-                            checked = currentSettings.cbzTwoPageSpread,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzTwoPageSpread = it)) }
-                        )
-
-                        SettingSwitchRow(
-                            title = "スキャン画像の余白自動トリミング",
-                            checked = currentSettings.cbzAutoCrop,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzAutoCrop = it)) }
-                        )
-
-                        SettingSwitchRow(
-                            title = "ダークテーマでの画像階調反転",
-                            checked = currentSettings.cbzInvertColor,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzInvertColor = it)) }
-                        )
-
-                        SettingSwitchRow(
-                            title = "モノクロ (グレースケール) フィルタ",
-                            checked = currentSettings.cbzGrayscale,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzGrayscale = it)) }
-                        )
-
-                        SettingSwitchRow(
-                            title = "破損ファイルや非画像ファイルをスキップ",
-                            checked = currentSettings.cbzSkipCorrupted,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzSkipCorrupted = it)) }
-                        )
-
-                        HorizontalDivider()
-
-                        SectionHeader(title = "CBZ 画面フィルター設定")
-
-                        SettingSwitchRow(
-                            title = "ブルーライトフィルター",
-                            checked = currentSettings.cbzEnableBlueLightFilter,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzEnableBlueLightFilter = it)) }
-                        )
-
-                        if (currentSettings.cbzEnableBlueLightFilter) {
-                            Column {
-                                Text(text = "フィルター強度: ${(currentSettings.cbzBlueLightFilterOpacity * 100).toInt()} %", fontSize = 13.sp)
-                                Slider(
-                                    value = currentSettings.cbzBlueLightFilterOpacity,
-                                    onValueChange = { viewModel.updateSettings(currentSettings.copy(cbzBlueLightFilterOpacity = it)) },
-                                    valueRange = 0.05f..0.5f, steps = 9
-                                )
-                            }
-                        }
-
-                        SettingSwitchRow(
-                            title = "夜間・眼精疲労軽減モード",
-                            checked = currentSettings.cbzEnableNightEyeStrainMode,
-                            onCheckedChange = { viewModel.updateSettings(currentSettings.copy(cbzEnableNightEyeStrainMode = it)) }
-                        )
-                    }
-
                     SettingsCategory.WIDGET -> {
                         // ── 6. ウィジェット設定 ──
                         SectionHeader(title = "ウィジェット並べ替え設定")
@@ -1399,7 +1400,7 @@ fun SettingsScreen(
                                 val keys = json.keys()
                                 while (keys.hasNext()) {
                                     val key = keys.next()
-                                    map[key] = json.getLong(key)
+                                    map[key] = json.getLong(key).coerceIn(0L, 86400L)
                                 }
                                 map
                             } catch (e: Exception) {
@@ -1408,8 +1409,8 @@ fun SettingsScreen(
 
                             val today = java.time.LocalDate.now()
                             return when (period) {
-                                "TODAY" -> settings.statsReadingTimeToday
-                                "YESTERDAY" -> settings.statsReadingTimeYesterday
+                                "TODAY" -> (historyMap[today.toString()] ?: settings.statsReadingTimeToday).coerceIn(0L, 86400L)
+                                "YESTERDAY" -> (historyMap[today.minusDays(1).toString()] ?: settings.statsReadingTimeYesterday).coerceIn(0L, 86400L)
                                 "LAST_7" -> {
                                     (0..6).map { today.minusDays(it.toLong()).toString() }
                                         .sumOf { historyMap[it] ?: 0L }
@@ -1490,6 +1491,43 @@ fun SettingsScreen(
                             Button(onClick = { viewModel.clearCache(context) }, shape = RectangleShape) {
                                 Text("削除")
                             }
+                        }
+
+                        var showResetStatsConfirm by remember { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = "読書統計データのリセット", modifier = Modifier.weight(1f))
+                            Button(
+                                onClick = { showResetStatsConfirm = true },
+                                shape = RectangleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text("リセット", color = Color.White)
+                            }
+                        }
+
+                        if (showResetStatsConfirm) {
+                            AlertDialog(
+                                onDismissRequest = { showResetStatsConfirm = false },
+                                title = { Text("読書統計のリセット確認") },
+                                text = { Text("本日・昨日・累計の読書時間統計および読書文字数をすべて0にリセットします。よろしいですか？") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        viewModel.resetReadingStats()
+                                        showResetStatsConfirm = false
+                                    }) {
+                                        Text("リセットする", color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showResetStatsConfirm = false }) {
+                                        Text("キャンセル")
+                                    }
+                                },
+                                shape = RectangleShape
+                            )
                         }
 
                         Row(
@@ -1580,29 +1618,60 @@ fun SettingsScreen(
 fun CategoryCard(
     title: String,
     description: String,
+    icon: ImageVector,
     onClick: () -> Unit
 ) {
     Card(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RectangleShape),
-        shape = RectangleShape,
+            .clip(RoundedCornerShape(12.dp)),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = description,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 16.sp
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = description,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }

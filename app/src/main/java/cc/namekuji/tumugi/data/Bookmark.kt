@@ -11,5 +11,7 @@ data class Bookmark(
     val scrollPosition: Float,
     val selectedText: String,
     val note: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val colorHex: String = "#FFEB3B",
+    val isHighlight: Boolean = false
 )

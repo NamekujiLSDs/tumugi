@@ -16,18 +16,22 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cc.namekuji.tumugi.data.AppSettings
 import cc.namekuji.tumugi.data.BookRepository
+import cc.namekuji.tumugi.data.ThemeMode
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfScreen
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfViewModel
 import cc.namekuji.tumugi.ui.reader.ReaderScreen
 import cc.namekuji.tumugi.ui.reader.ReaderViewModel
 import cc.namekuji.tumugi.ui.settings.SettingsScreen
 import cc.namekuji.tumugi.ui.settings.SettingsViewModel
+import cc.namekuji.tumugi.ui.theme.TumugiAmber
+import cc.namekuji.tumugi.ui.theme.TumugiAmberWeak
 import cc.namekuji.tumugi.ui.theme.TumugiTheme
 import cc.namekuji.tumugi.ui.history.HistoryScreen
 import androidx.compose.ui.text.font.FontFamily
@@ -127,7 +131,9 @@ class MainActivity : ComponentActivity() {
 
             TumugiTheme(
                 themeMode = settings.themeMode,
-                accentColorHex = settings.uiAccentColor
+                accentColorHex = settings.uiAccentColor,
+                enableDynamicColor = settings.enableDynamicColor,
+                isOledPureBlack = settings.isOledPureBlack
             ) {
                 val widgetBookId = remember { intent.getStringExtra("bookId") }
                 MainAppContainer(
@@ -173,18 +179,17 @@ fun MainAppContainer(
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route ?: ""
     val isReader = currentRoute.startsWith("reader/")
 
-    var hasAutoResumed by remember { mutableStateOf(false) }
-    LaunchedEffect(settingsState.value) {
+    var hasAutoResumed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
         if (initialBookId != null) {
             hasAutoResumed = true
             navController.navigate("reader/$initialBookId")
             return@LaunchedEffect
         }
-        val s = settingsState.value
-        if (s != null && !hasAutoResumed) {
+        if (!hasAutoResumed) {
             hasAutoResumed = true
-            if (s.startupScreen == "RESUME_LAST" && s.lastReadBookId != null) {
-                navController.navigate("reader/${s.lastReadBookId}")
+            if (settings.startupScreen == "RESUME_LAST" && settings.lastReadBookId != null) {
+                navController.navigate("reader/${settings.lastReadBookId}")
             }
         }
     }
@@ -197,13 +202,12 @@ fun MainAppContainer(
         bottomBar = {
             if (!isReader) {
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline))
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)))
                 ) {
                     val screens: List<Triple<String, String, ImageVector>> = listOf(
                         Triple("bookshelf", "本棚", Icons.Default.Book),
-                        Triple("history", "履歴", Icons.Default.History),
                         Triple("settings", "設定", Icons.Default.Settings)
                     )
                     screens.forEach { (route, label, icon) ->
@@ -213,22 +217,21 @@ fun MainAppContainer(
                             onClick = {
                                 if (currentRoute != route) {
                                     navController.navigate(route) {
-                                        popUpTo(navController.graph.startDestinationId) {
-                                            saveState = true
+                                        popUpTo("bookshelf") {
+                                            saveState = false
                                         }
                                         launchSingleTop = true
-                                        restoreState = true
                                     }
                                 }
                             },
                             icon = { Icon(imageVector = icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace) },
+                            label = { Text(label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = Color.Transparent
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         )
                     }
@@ -236,7 +239,7 @@ fun MainAppContainer(
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             NavHost(navController = navController, startDestination = dynamicStartDestination) {
                 composable("bookshelf") {
                     val bookshelfViewModel: BookshelfViewModel = koinViewModel()
@@ -245,6 +248,9 @@ fun MainAppContainer(
                         onMenuClick = { },
                         onBookClick = { bookId ->
                             navController.navigate("reader/$bookId")
+                        },
+                        onNavigateToHistory = {
+                            navController.navigate("history")
                         }
                     )
                 }
@@ -252,7 +258,7 @@ fun MainAppContainer(
                     val bookshelfViewModel: BookshelfViewModel = koinViewModel()
                     HistoryScreen(
                         viewModel = bookshelfViewModel,
-                        onMenuClick = { },
+                        onMenuClick = { navController.popBackStack() },
                         onBookClick = { bookId ->
                             navController.navigate("reader/$bookId")
                         }
