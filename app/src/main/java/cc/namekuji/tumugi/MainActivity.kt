@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
                         act.requestedOrientation = targetOrientation
                     }
 
-                    // 2. Apply Screen Refresh Rate (preferredDisplayModeId)
+                    // 2. Apply Screen Refresh Rate (preferredDisplayModeId & min/max refresh rate)
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
                         val window = act.window
                         val params = window.attributes
@@ -105,8 +105,27 @@ class MainActivity : ComponentActivity() {
                         } else null
 
                         val newModeId = targetMode?.modeId ?: 0
+                        val targetFps = targetMode?.refreshRate ?: 0f
+
+                        var changed = false
                         if (params.preferredDisplayModeId != newModeId) {
                             params.preferredDisplayModeId = newModeId
+                            changed = true
+                        }
+                        if (params.preferredRefreshRate != targetFps) {
+                            params.preferredRefreshRate = targetFps
+                            changed = true
+                        }
+                        // Android 11+ (API 30+) / MIUI 144Hz support via LayoutParams min/max refresh rate
+                        try {
+                            val minField = params.javaClass.getField("preferredMinDisplayRefreshRate")
+                            val maxField = params.javaClass.getField("preferredMaxDisplayRefreshRate")
+                            minField.setFloat(params, targetFps)
+                            maxField.setFloat(params, targetFps)
+                            changed = true
+                        } catch (_: Exception) {}
+
+                        if (changed) {
                             act.window.attributes = params
                         }
                     }
