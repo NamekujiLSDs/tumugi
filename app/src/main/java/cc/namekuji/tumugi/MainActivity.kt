@@ -131,19 +131,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(isReaderActive, settings.enableFullscreen) {
+            val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val isAppDark = when (settings.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK, ThemeMode.BLACK -> true
+                ThemeMode.SYSTEM -> isSystemDark
+            }
+
+            // 【設計意図】
+            // Activityフィールドの isReaderActive だけでなく、Compose の State として画面状態（リーダー表示中か否か）を
+            // 保持することで、リーダー画面への遷移および本棚・設定への復帰時に確実に LaunchedEffect が再実行され、
+            // ステータスバーの再表示・アイコン色復元が漏れなく動作するようにします。
+            var isReaderActiveState by remember { mutableStateOf(false) }
+
+            /**
+             * システムバー（ステータスバー・ナビゲーションバー）の表示および背景色・アイコン文字色の制御。
+             * 【設計意図】
+             * 本棚・設定・履歴などのメイン画面において、背景色とステータスバー文字が同化して見えなくなる問題を解消します。
+             * 端末（Android 14以前、Android 15+、Xiaomi/MIUI、Alldocube等）の仕様差異を吸収するため、
+             * isAppearanceLightStatusBars だけでなく window.statusBarColor / window.navigationBarColor も
+             * テーマ背景色と完全に同期させます。
+             * リーダー画面表示中（isReaderActiveState == true）は ReaderScreen 側で読書背景色（白/黒/セピア）に合わせた
+             * 動的制御を行うため、メイン側での上書きはスキップします。
+             */
+            LaunchedEffect(isReaderActiveState, isAppDark, settings.isOledPureBlack) {
                 activity?.let { act ->
                     val window = act.window
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
-                    if (isReaderActive && settings.enableFullscreen) {
-                        controller.hide(WindowInsetsCompat.Type.systemBars())
-                        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    } else {
+                    if (!isReaderActiveState) {
+                        // メイン画面表示時は常にシステムバーを表示し、テーマに合わせた色・アイコン色を適用
                         controller.show(WindowInsetsCompat.Type.systemBars())
-                        // Restore status bar appearance
-                        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = 
-                            settings.themeMode != cc.namekuji.tumugi.data.ThemeMode.DARK && 
-                            settings.themeMode != cc.namekuji.tumugi.data.ThemeMode.BLACK
+                        controller.isAppearanceLightStatusBars = !isAppDark
+                        controller.isAppearanceLightNavigationBars = !isAppDark
+                        val barColor = if (isAppDark) {
+                            if (settings.isOledPureBlack) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#121212")
+                        } else {
+                            android.graphics.Color.parseColor("#FBFBFC")
+                        }
+                        window.statusBarColor = barColor
+                        window.navigationBarColor = barColor
                     }
                 }
             }
@@ -158,7 +184,10 @@ class MainActivity : ComponentActivity() {
                 MainAppContainer(
                     volumeKeyEventFlow = volumeKeyEventFlow,
                     initialBookId = widgetBookId,
-                    onReaderStateChanged = { active -> isReaderActive = active }
+                    onReaderStateChanged = { active ->
+                        isReaderActive = active // Activityの物理キーイベント判定用
+                        isReaderActiveState = active // ComposeのRecomposition/LaunchedEffect再実行用
+                    }
                 )
             }
         }
@@ -217,7 +246,12 @@ fun MainAppContainer(
         onReaderStateChanged(isReader)
     }
 
+    // 【設計意図】
+    // リーダー画面表示中（isReader == true）は、外側Scaffoldがステータスバー領域をパディングとして除外してしまうと、
+    // ステータスバー領域に外側Scaffoldの黒い背景色が取り残され、白/セピア読書時に黒帯＋黒アイコンで同化・不可視になります。
+    // そのため、isReader時は contentWindowInsets をゼロにしてリーダー画面自身に全画面（ステータスバー裏含む）描画を委ねます。
     Scaffold(
+        contentWindowInsets = if (isReader) androidx.compose.foundation.layout.WindowInsets(0.dp) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (!isReader) {
                 NavigationBar(
@@ -258,7 +292,11 @@ fun MainAppContainer(
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (isReader) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
+        ) {
             NavHost(navController = navController, startDestination = dynamicStartDestination) {
                 composable("bookshelf") {
                     val bookshelfViewModel: BookshelfViewModel = koinViewModel()

@@ -59,7 +59,9 @@ fun HistoryScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     val historyBooks = remember(uiState.allBooks) {
-        uiState.allBooks.filter { it.lastReadAt > 0 }.sortedByDescending { it.lastReadAt }
+        uiState.allBooks.filter { it.lastReadAt > 0 }
+            .sortedByDescending { it.lastReadAt }
+            .distinctBy { it.id }
     }
 
     if (showClearDialog) {
@@ -198,7 +200,7 @@ fun HistoryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(historyBooks, key = { it.id }) { book ->
+                    items(historyBooks, key = { "history_${it.id}" }) { book ->
                         val progressPercent = if (book.totalChapters > 0) {
                             (book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() * 100).toInt()
                         } else 0

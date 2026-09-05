@@ -54,6 +54,18 @@ class SettingsViewModel(private val repository: BookRepository) : ViewModel() {
         }
     }
 
+    /**
+     * 重複して登録された書籍の統合、および実体が存在しないゴースト書籍のクリーンアップを実行する。
+     * 【設計意図】
+     * ユーザーが設定画面のメンテナンスメニューから直接ライブラリの整合性修復を実行できるようにします。
+     */
+    fun cleanupDuplicatesAndMissing(onResult: (merged: Int, cleaned: Int) -> Unit) {
+        viewModelScope.launch {
+            val (merged, cleaned) = repository.cleanupDuplicatesAndMissingBooks()
+            onResult(merged, cleaned)
+        }
+    }
+
     fun factoryReset(context: Context) {
         viewModelScope.launch {
             repository.updateAppSettings(AppSettings())

@@ -160,14 +160,12 @@ fun TumugiTheme(
         else -> getCustomColorScheme(accentColorHex, isDark, isBlack)
     }
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
-        }
-    }
+    // 【設計意図】
+    // ステータスバーおよびナビゲーションバーの表示・背景色・アイコン文字色（isAppearanceLightStatusBars）は、
+    // リーダー画面（背景色に応じた動的判定）やメイン画面（テーマモード判定）において画面状態と同期して制御します。
+    // Theme.ktのSideEffectで無条件に上書きすると、画面遷移や再描画時にリーダー画面の設定が破壊されて
+    // 背景と文字色が同化する原因となるため、ここではシステムバー制御を行わずMainActivityおよび各画面に委ねます。
+
 
     MaterialTheme(
         colorScheme = colorScheme,

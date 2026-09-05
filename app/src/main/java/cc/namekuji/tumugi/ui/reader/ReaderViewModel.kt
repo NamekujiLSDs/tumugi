@@ -112,17 +112,50 @@ class ReaderViewModel(
         recordUserInteraction()
     }
 
+    /**
+     * 指定された書籍を開き、リーダー画面の初期表示を行う。
+     * 【設計意図】
+     * 外部ストレージ（SAF/DocumentFile）の存在確認や同期処理はI/Oが遅延しやすく、
+     * 書籍タップ時に同期を同期的に待機すると「ずっとぐるぐるして読み込みが極端に遅い」原因となります。
+     * そのため、ローカル内部ストレージに書籍ファイルが既に存在する場合は即座に開いてUIを表示し、
+     * 外部ソースとの差分同期はバックグラウンドで行うことで、最速のオープン体験を提供します。
+     */
     fun loadBook(bookId: String) {
         viewModelScope.launch {
-            val bookData = repository.getBookById(bookId)
-            _book.value = bookData
-            if (bookData != null) {
-                startReadingTracker()
+            val rawBook = repository.getBookById(bookId) ?: return@launch
+            val internalFile = java.io.File(rawBook.filePath)
+            val bookData = if (internalFile.exists()) {
+                // ローカル内部ストレージに実体がある場合は即座に開く
+                rawBook
+            } else {
+                // 初回コピーなど実体が未同期の場合のみ外部から同期取得
                 withContext(Dispatchers.IO) {
-                    val info = EpubParser.parse(bookData.filePath)
-                    _epubInfo.value = info
-                    val savedProgress = bookData.getChapterProgress(bookData.currentChapterIndex) ?: bookData.scrollPosition
-                    loadEpubChapter(bookData.currentChapterIndex, savedProgress)
+                    repository.syncBookFromSource(rawBook) ?: rawBook
+                }
+            }
+            _book.value = bookData
+            startReadingTracker()
+            withContext(Dispatchers.IO) {
+                val info = EpubParser.parse(bookData.filePath)
+                _epubInfo.value = info
+                if (info.chapters.isNotEmpty() && info.chapters.size != bookData.totalChapters) {
+                    val updatedBook = bookData.copy(totalChapters = info.chapters.size)
+                    _book.value = updatedBook
+                    appScope.launch(Dispatchers.IO) {
+                        repository.updateBook(updatedBook)
+                    }
+                }
+                val savedProgress = bookData.getChapterProgress(bookData.currentChapterIndex) ?: bookData.scrollPosition
+                loadEpubChapter(bookData.currentChapterIndex, savedProgress)
+
+                // ローカルで即時表示完了後、外部ソースが存在する場合はバックグラウンドで最新化チェック
+                if (internalFile.exists() && bookData.sourceUri != null) {
+                    val synced = repository.syncBookFromSource(bookData)
+                    if (synced != null && synced.totalChapters != bookData.totalChapters) {
+                        val reloadedInfo = EpubParser.parse(synced.filePath)
+                        _epubInfo.value = reloadedInfo
+                        _book.value = synced
+                    }
                 }
             }
         }

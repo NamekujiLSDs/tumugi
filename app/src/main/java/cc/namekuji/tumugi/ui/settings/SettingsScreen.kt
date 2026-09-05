@@ -543,10 +543,14 @@ fun SettingsScreen(
                             contract = ActivityResultContracts.OpenDocumentTree(),
                             onResult = { uri ->
                                 if (uri != null) {
-                                    context.contentResolver.takePersistableUriPermission(
-                                        uri,
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    )
+                                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                    try {
+                                        context.contentResolver.takePersistableUriPermission(uri, flags)
+                                    } catch (e: Exception) {
+                                        try {
+                                            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        } catch (_: Exception) {}
+                                    }
                                     syncViewModel.addSourceFolder(uri)
                                 }
                             }
@@ -1496,6 +1500,31 @@ fun SettingsScreen(
                             }
                             Button(onClick = { viewModel.clearCache(context) }, shape = RectangleShape) {
                                 Text("削除")
+                            }
+                        }
+
+                        var cleanupResultMsg by remember { mutableStateOf<String?>(null) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = "重複書籍・不要ファイルの整理")
+                                Text(
+                                    text = cleanupResultMsg ?: "同一タイトルの重複を統合し、実体のないゴースト書籍を削除します",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    viewModel.cleanupDuplicatesAndMissing { merged, cleaned ->
+                                        cleanupResultMsg = "完了: 重複${merged}冊を統合、不要${cleaned}冊を削除"
+                                    }
+                                },
+                                shape = RectangleShape
+                            ) {
+                                Text("整理")
                             }
                         }
 

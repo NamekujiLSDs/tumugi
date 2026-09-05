@@ -166,13 +166,19 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
             baseSorted
         }
 
-        val favorites = books.filter { it.isFavorite }.sortedByDescending { it.lastReadAt }
-        val recents = books.filter { it.lastReadAt > 0 }.sortedByDescending { it.lastReadAt }
+        // 【設計意図】
+        // Compose の LazyColumn/LazyVerticalGrid で items(key = ...) を指定する際、
+        // 万が一DBやクエリ結果に同一IDが重複して含まれると IllegalArgumentException でアプリがクラッシュします。
+        // 本棚表示の安定性を完全に保証するため、UIステート発行直前に distinctBy { it.id } でユニーク性を担保します。
+        val distinctFolders = filteredFolders.distinctBy { it.id }
+        val distinctBooks = sortedBooks.distinctBy { it.id }
+        val favorites = books.filter { it.isFavorite }.sortedByDescending { it.lastReadAt }.distinctBy { it.id }
+        val recents = books.filter { it.lastReadAt > 0 }.sortedByDescending { it.lastReadAt }.distinctBy { it.id }
         val lastBook = recents.firstOrNull()
 
         BookshelfUiState(
-            folders = filteredFolders,
-            books = sortedBooks,
+            folders = distinctFolders,
+            books = distinctBooks,
             favoriteBooks = favorites,
             recentBooks = recents,
             lastReadBook = lastBook,
@@ -291,12 +297,22 @@ class BookshelfViewModel(private val repository: BookRepository) : ViewModel() {
         }
     }
 
+    /**
+     * 単一書籍ファイルを手動インポートする。
+     * 【設計意図】
+     * ファイルピッカーから選択されたURIをsourceUriとしても保持し、
+     * 今後の自動スキャン時に同一ファイルとして照合可能にします。またインポート後に重複統合を実行します。
+     */
     fun importBook(uri: Uri) {
         viewModelScope.launch {
-            repository.importBook(uri, currentFolderId.value)
+            repository.importBook(uri, currentFolderId.value, sourceUri = uri.toString())
+            repository.deduplicateAndMergeBooks()
         }
     }
 
+    /**
+     * 選択フォルダ内の全書籍を一括インポートする。
+     */
     fun importFromFolder(treeUri: Uri) {
         viewModelScope.launch {
             repository.importFromFolder(treeUri, currentFolderId.value)

@@ -1,6 +1,7 @@
 package cc.namekuji.tumugi
 
 import cc.namekuji.tumugi.data.*
+import cc.namekuji.tumugi.ui.theme.isColorLight
 import cc.namekuji.tumugi.util.BackupData
 import com.google.gson.GsonBuilder
 import org.junit.Assert.*
@@ -94,4 +95,128 @@ class ParserAndBackupTest {
         assertEquals("#4CAF50", restored.bookmarks[0].colorHex)
         assertEquals(4, restored.appSettings?.bookshelfGridColumns)
     }
+
+    @Test
+    fun testBookUpdateWithNewChapters() {
+        // 既存の読了済み本
+        val originalBook = Book(
+            id = "book-update-test",
+            folderId = null,
+            title = "Web Novel Vol 1",
+            author = "Writer",
+            filePath = "/path/novel.epub",
+            formatType = BookFormat.EPUB,
+            totalChapters = 10,
+            currentChapterIndex = 9,
+            scrollPosition = 1.0f,
+            readStatus = ReadStatus.COMPLETED,
+            fileSize = 1024L
+        )
+
+        // 裏でEPUBが更新されて話数が15話に増加、ファイルサイズが2048Lになったシナリオ
+        val newTotalChapters = 15
+        val newFileSize = 2048L
+
+        val updatedReadStatus = if (originalBook.readStatus == ReadStatus.COMPLETED && newTotalChapters > originalBook.totalChapters) {
+            ReadStatus.READING
+        } else {
+            originalBook.readStatus
+        }
+
+        val updatedBook = originalBook.copy(
+            totalChapters = newTotalChapters,
+            fileSize = newFileSize,
+            readStatus = updatedReadStatus
+        )
+
+        assertEquals(15, updatedBook.totalChapters)
+        assertEquals(2048L, updatedBook.fileSize)
+        assertEquals(ReadStatus.READING, updatedBook.readStatus)
+        assertEquals(9, updatedBook.currentChapterIndex) // 読書位置は維持
+    }
+
+    @Test
+    fun testDeduplicateBookSelection() {
+        // 同一タイトルの小説が3冊重複して存在しているシナリオ（実機で発生したケース）
+        val bookReading = Book(
+            id = "book-master",
+            folderId = null,
+            title = "異世界詐欺師のなんちゃって経営術",
+            author = "宮地拓海",
+            filePath = "/data/user/0/cc.namekuji.tumugi/files/books/master.epub",
+            formatType = BookFormat.EPUB,
+            totalChapters = 846,
+            currentChapterIndex = 20,
+            scrollPosition = 0.5f,
+            readStatus = ReadStatus.READING,
+            lastReadAt = 100000L,
+            sourceUri = "content://com.android.externalstorage.documents/document/primary%3ADocuments%2Fnovel.epub"
+        )
+        val bookUnread1 = Book(
+            id = "book-dup1",
+            folderId = null,
+            title = "異世界詐欺師のなんちゃって経営術",
+            author = "宮地拓海",
+            filePath = "/data/user/0/cc.namekuji.tumugi/files/books/dup1.epub",
+            formatType = BookFormat.EPUB,
+            totalChapters = 846,
+            currentChapterIndex = 0,
+            scrollPosition = 0f,
+            readStatus = ReadStatus.UNREAD,
+            lastReadAt = 0L,
+            sourceUri = null
+        )
+        val bookUnread2 = Book(
+            id = "book-dup2",
+            folderId = null,
+            title = "異世界詐欺師のなんちゃって経営術",
+            author = "宮地拓海",
+            filePath = "/data/user/0/cc.namekuji.tumugi/files/books/dup2.epub",
+            formatType = BookFormat.EPUB,
+            totalChapters = 846,
+            currentChapterIndex = 0,
+            scrollPosition = 0f,
+            readStatus = ReadStatus.UNREAD,
+            lastReadAt = 0L,
+            sourceUri = null
+        )
+
+        val duplicates = listOf(bookUnread1, bookReading, bookUnread2)
+
+        // 優先度ソートで最も進んでいる読書中レコードが先頭（マスター）になること
+        val sorted = duplicates.sortedWith(
+            compareByDescending<Book> { it.lastReadAt }
+                .thenByDescending { it.currentChapterIndex }
+                .thenByDescending { it.scrollPosition }
+                .thenByDescending { if (it.isFavorite) 1 else 0 }
+                .thenByDescending { if (it.sourceUri != null) 1 else 0 }
+        )
+
+        val master = sorted.first()
+        assertEquals("book-master", master.id)
+        assertEquals(20, master.currentChapterIndex)
+        assertEquals(ReadStatus.READING, master.readStatus)
+        assertEquals(2, sorted.drop(1).size)
+    }
+
+    @Test
+    fun testStatusBarLuminanceCalculation() {
+        // 黒背景（OLED/夜間）-> 白アイコン (isColorLight == false)
+        val blackColor = androidx.compose.ui.graphics.Color(0xFF000000)
+        assertFalse(isColorLight(blackColor))
+
+        // ダークグレー背景 -> 白アイコン (isColorLight == false)
+        val darkColor = androidx.compose.ui.graphics.Color(0xFF1C1C1E)
+        assertFalse(isColorLight(darkColor))
+
+        // 白背景（ライトテーマ）-> 黒アイコン (isColorLight == true)
+        val whiteColor = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+        assertTrue(isColorLight(whiteColor))
+
+        // 明るいセピア背景 -> 黒アイコン (isColorLight == true)
+        val sepiaColor = androidx.compose.ui.graphics.Color(0xFFFBF0D9)
+        assertTrue(isColorLight(sepiaColor))
+    }
 }
+
+

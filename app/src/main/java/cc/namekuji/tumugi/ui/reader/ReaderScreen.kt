@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -145,6 +146,63 @@ fun ReaderScreen(
         }
     }
 
+    val isReaderDark = settings.themeMode == ThemeMode.DARK || settings.themeMode == ThemeMode.BLACK || settings.epubEnableNightEyeStrainMode
+    val readerBgColor = if (isReaderDark) {
+        Color.Black
+    } else {
+        try {
+            Color(android.graphics.Color.parseColor(settings.epubBackgroundColor))
+        } catch (_: Exception) {
+            Color.White
+        }
+    }
+
+    /**
+     * リーダー画面におけるステータスバー表示と文字色（アイコン色）・背景色の動的最適化。
+     * 【設計意図】
+     * リーダー画面では黒・白・セピア・ダークなど様々な読書背景色が選択されます。
+     * 全画面モード時はステータスバーを隠し、非全画面時またはメニュー表示時は
+     * 現在の背景色の輝度（luminance）を計算して、
+     * ・暗い背景（黒/夜間モード等）：白アイコン（isAppearanceLightStatusBars = false）
+     * ・明るい背景（白/ライトセピア等）：黒アイコン（isAppearanceLightStatusBars = true）
+     * を正確に設定します。
+     * さらに、端末差異（非Edge-to-Edge端末、Android 14以前、MIUI/HyperOS、Alldocube等）による
+     * ステータスバー領域の背景色ズレ（黒背景の上に黒文字が重なる現象）を完全に排除するため、
+     * window.statusBarColor / window.navigationBarColor も readerBgColor に完全連動させます。
+     */
+    LaunchedEffect(readerBgColor, settings.enableFullscreen, showMenu) {
+        activity?.let { act ->
+            val window = act.window
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            if (settings.enableFullscreen && !showMenu) {
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val isLight = cc.namekuji.tumugi.ui.theme.isColorLight(readerBgColor)
+                controller.isAppearanceLightStatusBars = isLight
+                controller.isAppearanceLightNavigationBars = isLight
+                window.statusBarColor = readerBgColor.toArgb()
+                window.navigationBarColor = readerBgColor.toArgb()
+            }
+        }
+    }
+
+    // 【設計意図】
+    // リーダー画面から「戻る」ボタン等で本棚・設定画面へ戻る際、
+    // 全画面モードで非表示になっていたシステムバーを確実に再表示します。
+    // （メイン画面側のLaunchedEffectがテーマに応じた背景色・アイコン文字色へと即座に再同期します）
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.let { act ->
+                val window = act.window
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+
     // 初回ロード
     LaunchedEffect(bookId) {
         viewModel.loadBook(bookId)
@@ -186,16 +244,12 @@ fun ReaderScreen(
     val density = LocalDensity.current
     var containerHeightDp by remember { mutableStateOf(800) }
 
+    val isFullscreenActive = settings.enableFullscreen && !showMenu
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                if (currentNightMode) {
-                    Color.Black
-                } else {
-                    Color(android.graphics.Color.parseColor(settings.epubBackgroundColor))
-                }
-            )
+            .background(readerBgColor)
             .onGloballyPositioned { coordinates ->
                 with(density) {
                     containerHeightDp = coordinates.size.height.toDp().value.toInt()
@@ -203,9 +257,20 @@ fun ReaderScreen(
             }
     ) {
         // ── 上部・下部余白を適用するコンテナ ──
+        // 【設計意図】
+        // 非全画面時（ステータスバー表示中）は statusBarsPadding() を適用して
+        // 本文がステータスバー表示（時計・バッテリー）と重なるのを防ぎます。
+        // 全画面時（ステータスバー非表示）は statusBarsPadding() を解除し、画面全体へ本文を広げます。
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (!isFullscreenActive) {
+                        Modifier.statusBarsPadding()
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(top = settings.readerTopMargin.dp, bottom = settings.readerBottomMargin.dp)
         ) {
             // コンテンツ描画部 (EPUB専用リーダー)
@@ -512,7 +577,11 @@ fun EpubContentView(
     }
 
     // HTMLコンテンツが変更されたらWebViewにロード
+    // 【設計意図】
+    // 画面初期化時に webViewInstance が遅延してバインドされた場合でも即座に描画を発火させるため、
+    // webViewInstance をキーに含めます。また、htmlContentが空の場合は無駄なロードとスピナー表示を抑制します。
     LaunchedEffect(
+        webViewInstance,
         htmlContent,
         localFontPath,
         containerHeightDp,
@@ -528,6 +597,7 @@ fun EpubContentView(
         settings.epubEnableNightEyeStrainMode
     ) {
         val webView = webViewInstance ?: return@LaunchedEffect
+        if (htmlContent.isEmpty()) return@LaunchedEffect
         isPageReady = false // 新しいページのロード開始時にローディングを回す
         if (settings.epubDirection != EpubDirection.VERTICAL) {
             webView.scrollTo(0, 0)
@@ -657,6 +727,18 @@ fun EpubContentView(
         }
 
         webView.loadDataWithBaseURL("file:///", processedHtml, "text/html", "UTF-8", null)
+    }
+
+    // 【設計意図】
+    // WebViewの onPageFinished や evaluateJavascript コールバックが環境依存や重いレンダリングにより
+    // 遅延・無応答となった場合でも、ユーザーがスピナーでスタックされるのを防ぐセーフティフォールバックタイマー。
+    LaunchedEffect(htmlContent, isPageReady) {
+        if (!isPageReady && htmlContent.isNotEmpty()) {
+            kotlinx.coroutines.delay(1200L)
+            if (!isPageReady) {
+                isPageReady = true
+            }
+        }
     }
 
     val bgColor = settings.epubBackgroundColor

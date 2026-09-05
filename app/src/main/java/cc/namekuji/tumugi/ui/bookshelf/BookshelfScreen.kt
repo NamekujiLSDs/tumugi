@@ -104,7 +104,7 @@ fun BookshelfScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = if (currentFolderId == null) "Tumugi" else "フォルダ内",
+                            text = if (currentFolderId == null) "紡" else "フォルダ内",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleLarge
                         )
@@ -278,7 +278,7 @@ fun BookshelfScreen(
                                 }
                             }
                             if (!uiState.isFoldersCollapsed) {
-                                gridItems(uiState.folders, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { folder ->
+                                gridItems(uiState.folders, key = { "folder_${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { folder ->
                                     FolderStackItem(
                                         folder = folder,
                                         allBooks = uiState.allBooks,
@@ -316,7 +316,7 @@ fun BookshelfScreen(
                                 }
                             }
                             if (!uiState.isBooksCollapsed) {
-                                gridItems(uiState.books, key = { it.id }) { book ->
+                                gridItems(uiState.books, key = { "book_${it.id}" }) { book ->
                                     BookCardItem(
                                         book = book,
                                         onClick = { onBookClick(book.id) },
@@ -380,7 +380,7 @@ fun BookshelfScreen(
                                 }
                             }
                             if (!uiState.isFoldersCollapsed) {
-                                items(uiState.folders, key = { it.id }) { folder ->
+                                items(uiState.folders, key = { "folder_${it.id}" }) { folder ->
                                     FolderStackItem(
                                         folder = folder,
                                         allBooks = uiState.allBooks,
@@ -418,7 +418,7 @@ fun BookshelfScreen(
                                 }
                             }
                             if (!uiState.isBooksCollapsed) {
-                                items(uiState.books, key = { it.id }) { book ->
+                                items(uiState.books, key = { "book_${it.id}" }) { book ->
                                     BookStackItem(
                                         book = book,
                                         onClick = { onBookClick(book.id) },
@@ -1330,16 +1330,31 @@ fun BookCardItem(
     }
 }
 
-private fun getFolderCovers(folderId: String, allBooks: List<Book>, allFolders: List<Folder>): List<String> {
+/**
+ * フォルダ内の書籍（および子フォルダ内の書籍）からプレビュー用の表紙画像パスを最大4件収集する。
+ * 【設計意図】
+ * 循環参照（フォルダAの子がフォルダBで、フォルダBの子がフォルダAなど）が存在した場合の
+ * StackOverflowErrorによるアプリ起動時クラッシュを完全に防止するため、visitedFolderIds による訪問追跡を行います。
+ */
+private fun getFolderCovers(
+    folderId: String,
+    allBooks: List<Book>,
+    allFolders: List<Folder>,
+    visitedFolderIds: MutableSet<String> = mutableSetOf()
+): List<String> {
+    if (!visitedFolderIds.add(folderId)) return emptyList()
     val covers = mutableListOf<String>()
-    allBooks.filter { it.folderId == folderId && it.coverImagePath != null && File(it.coverImagePath).exists() }
+    allBooks.filter { it.folderId == folderId && !it.coverImagePath.isNullOrBlank() }
         .mapNotNull { it.coverImagePath }
-        .forEach { if (covers.size < 4 && !covers.contains(it)) covers.add(it) }
+        .forEach { path ->
+            val exists = try { File(path).exists() } catch (_: Exception) { false }
+            if (exists && covers.size < 4 && !covers.contains(path)) covers.add(path)
+        }
     
     if (covers.size < 4) {
         val subfolders = allFolders.filter { it.parentFolderId == folderId }
         for (sub in subfolders) {
-            val subCovers = getFolderCovers(sub.id, allBooks, allFolders)
+            val subCovers = getFolderCovers(sub.id, allBooks, allFolders, visitedFolderIds)
             for (c in subCovers) {
                 if (covers.size < 4 && !covers.contains(c)) covers.add(c)
             }
