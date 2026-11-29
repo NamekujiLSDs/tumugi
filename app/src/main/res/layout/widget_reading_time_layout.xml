@@ -14,8 +14,7 @@
         android:textSize="9sp"
         android:textColor="#888888"
         android:textStyle="bold"
-        android:fontFamily="monospace"
-        android:text="READING STATS"
+        android:text="読書時間"
         android:layout_marginBottom="4dp"/>
 
     <LinearLayout
@@ -29,13 +28,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textSize="11sp"
-            android:textColor="#FFFFFF"
-            android:text="Today: "/>
+            android:textColor="#BBBBBB"
+            android:text="今日"/>
 
         <TextView
             android:id="@+id/widget_stats_today"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:textSize="11sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
@@ -53,13 +53,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textSize="11sp"
-            android:textColor="#FFFFFF"
-            android:text="Total: "/>
+            android:textColor="#BBBBBB"
+            android:text="累計"/>
 
         <TextView
             android:id="@+id/widget_stats_total"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:textSize="11sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"

@@ -23,6 +23,16 @@ interface BookDao {
     @Query("SELECT * FROM books")
     suspend fun getAllBooksDirect(): List<Book>
 
+    @Query("SELECT * FROM books WHERE folderId = :folderId")
+    suspend fun getBooksInFolderDirect(folderId: String): List<Book>
+
+    @Query(
+        "UPDATE books SET currentChapterIndex = 0, scrollPosition = 0, " +
+            "readStatus = 'UNREAD', lastReadAt = 0, finishedAt = NULL, " +
+            "chapterProgressJson = '{}' WHERE lastReadAt > 0"
+    )
+    suspend fun clearAllReadingHistory()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(book: Book)
 

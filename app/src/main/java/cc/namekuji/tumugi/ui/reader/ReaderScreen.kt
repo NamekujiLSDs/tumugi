@@ -1,135 +1,207 @@
 package cc.namekuji.tumugi.ui.reader
 
-import android.net.Uri
-import android.view.KeyEvent
-import android.content.Intent
+import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
-import android.media.session.MediaSessionManager
-import android.media.session.MediaController
-import android.media.MediaMetadata
-import android.media.session.PlaybackState
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.gestures.detectDragGestures
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.GestureDetector
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.border
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.surfaceColorAtElevation
-import androidx.compose.ui.viewinterop.AndroidView
-import coil.compose.AsyncImage
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.core.text.HtmlCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import cc.namekuji.tumugi.data.*
+import cc.namekuji.tumugi.model.CbzBookInfo
+import cc.namekuji.tumugi.model.CbzParser
 import cc.namekuji.tumugi.model.EpubChapter
-import cc.namekuji.tumugi.ui.settings.HexColorPicker
+import cc.namekuji.tumugi.service.TumugiMediaListenerService
+import cc.namekuji.tumugi.ui.settings.SettingsScreen
+import cc.namekuji.tumugi.ui.settings.SettingsViewModel
+import cc.namekuji.tumugi.ui.theme.isColorLight
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.ln
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+private val DARK_BG_HEXES = setOf("#121212", "#1A2332", "#000000", "#0D0D0D")
+private val EPUB_ONLY_TILES = setOf(QuickMenuTile.AUTO_SCROLL, QuickMenuTile.RSVP)
+private val SCRIPT_TAG_REGEX = Regex("(?is)<script[^>]*>.*?</script>")
+private val STYLE_CLOSE_TAG_REGEX = Regex("</style", RegexOption.IGNORE_CASE)
+private val HEAD_OR_STYLE_REGEX = Regex("(?is)<(head|style|rt|rp)[^>]*>.*?</\\1>")
+private val HTML_TAG_REGEX = Regex("<[^>]*>")
+private val RSVP_SPLIT_REGEX = Regex("[\\s、。，．,.！？!?\n]+")
+
+private fun parseColorOrDefault(hex: String, defaultColor: Color): Color {
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        defaultColor
+    }
+}
+
+private class TouchDragState {
+    var startX: Float = 0f
+    var startY: Float = 0f
+    var isDragging: Boolean = false
+    var startedAtEdgeBack: Boolean = false
+    var startedAtEdgeFwd: Boolean = false
+}
+
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
     bookId: String,
     onBackClick: () -> Unit,
-    volumeKeyEventFlow: SharedFlow<Int>, // 押されたキーコードを通知するFlow
+    volumeKeyEventFlow: SharedFlow<Int>,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
 
     val book by viewModel.book.collectAsState()
     val epubInfo by viewModel.epubInfo.collectAsState()
+    val cbzInfo by viewModel.cbzInfo.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
     val currentHtmlContent by viewModel.currentChapterContent.collectAsState()
     val currentChapterScrollPos by viewModel.currentChapterScrollPos.collectAsState()
     val showMenu by viewModel.showMenu.collectAsState()
+    val isForeground by viewModel.isForeground.collectAsState()
 
-    var showRsvpDialog by remember { mutableStateOf(false) }
-    var showBrightnessDialog by remember { mutableStateOf(false) }
+    var showRsvpDialog by rememberSaveable { mutableStateOf(false) }
+    var showBrightnessDialog by rememberSaveable { mutableStateOf(false) }
+    var showTocModal by rememberSaveable { mutableStateOf(false) }
+    var showQuickSettingsModal by rememberSaveable { mutableStateOf(false) }
 
-    androidx.activity.compose.BackHandler {
-        if (showMenu) {
-            viewModel.toggleMenu()
-        } else {
-            onBackClick()
-        }
-    }
-
-    // 画面常時オン制御
+    // 画面常時オン制御（画面離脱時は必ず解除）
     LaunchedEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
     }
+    DisposableEffect(Unit) {
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
 
-    // 画面輝度制御 (ReaderScreenが表示されている間だけ適用し、終了時に復元)
-    val activity = LocalContext.current as? android.app.Activity
+    // 画面輝度制御 (ReaderScreen 表示中のみ適用し、離脱時にシステム自動へ戻す)
+    val activity = context as? Activity
+    LaunchedEffect(Unit) {
+        if (!settings.restoreBrightness && settings.brightnessValue >= 0f) {
+            viewModel.updateSettings { it.copy(brightnessValue = -1f) }
+        }
+    }
     LaunchedEffect(settings.brightnessValue) {
         activity?.let { act ->
             val window = act.window
             val params = window.attributes
-            params.screenBrightness = if (settings.brightnessValue >= 0f) settings.brightnessValue else -1f
-            window.attributes = params
+            val target = if (settings.brightnessValue >= 0f) settings.brightnessValue.coerceIn(0.05f, 1f) else -1f
+            if (params.screenBrightness != target) {
+                params.screenBrightness = target
+                window.attributes = params
+            }
         }
     }
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+
+    val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.resumeReadingTracker()
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.pauseReadingTracker()
+                Lifecycle.Event.ON_RESUME -> viewModel.resumeReadingTracker()
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> viewModel.pauseReadingTracker()
                 else -> Unit
             }
         }
@@ -146,40 +218,29 @@ fun ReaderScreen(
         }
     }
 
-    val isReaderDark = settings.themeMode == ThemeMode.DARK || settings.themeMode == ThemeMode.BLACK || settings.epubEnableNightEyeStrainMode
-    val readerBgColor = if (isReaderDark) {
-        Color.Black
-    } else {
-        try {
-            Color(android.graphics.Color.parseColor(settings.epubBackgroundColor))
-        } catch (_: Exception) {
-            Color.White
+    val currentBook = book
+    val readerBgColor = remember(
+        currentBook?.formatType,
+        settings.epubBackgroundColor,
+        settings.epubEnableNightEyeStrainMode
+    ) {
+        when {
+            currentBook?.formatType == BookFormat.CBZ -> Color.Black
+            settings.epubEnableNightEyeStrainMode -> Color.Black
+            else -> parseColorOrDefault(settings.epubBackgroundColor, Color.White)
         }
     }
 
-    /**
-     * リーダー画面におけるステータスバー表示と文字色（アイコン色）・背景色の動的最適化。
-     * 【設計意図】
-     * リーダー画面では黒・白・セピア・ダークなど様々な読書背景色が選択されます。
-     * 全画面モード時はステータスバーを隠し、非全画面時またはメニュー表示時は
-     * 現在の背景色の輝度（luminance）を計算して、
-     * ・暗い背景（黒/夜間モード等）：白アイコン（isAppearanceLightStatusBars = false）
-     * ・明るい背景（白/ライトセピア等）：黒アイコン（isAppearanceLightStatusBars = true）
-     * を正確に設定します。
-     * さらに、端末差異（非Edge-to-Edge端末、Android 14以前、MIUI/HyperOS、Alldocube等）による
-     * ステータスバー領域の背景色ズレ（黒背景の上に黒文字が重なる現象）を完全に排除するため、
-     * window.statusBarColor / window.navigationBarColor も readerBgColor に完全連動させます。
-     */
     LaunchedEffect(readerBgColor, settings.enableFullscreen, showMenu) {
         activity?.let { act ->
             val window = act.window
-            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
             if (settings.enableFullscreen && !showMenu) {
-                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             } else {
-                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                val isLight = cc.namekuji.tumugi.ui.theme.isColorLight(readerBgColor)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                val isLight = isColorLight(readerBgColor)
                 controller.isAppearanceLightStatusBars = isLight
                 controller.isAppearanceLightNavigationBars = isLight
                 window.statusBarColor = readerBgColor.toArgb()
@@ -188,27 +249,20 @@ fun ReaderScreen(
         }
     }
 
-    // 【設計意図】
-    // リーダー画面から「戻る」ボタン等で本棚・設定画面へ戻る際、
-    // 全画面モードで非表示になっていたシステムバーを確実に再表示します。
-    // （メイン画面側のLaunchedEffectがテーマに応じた背景色・アイコン文字色へと即座に再同期します）
     DisposableEffect(Unit) {
         onDispose {
             activity?.let { act ->
                 val window = act.window
-                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
 
-
-    // 初回ロード
     LaunchedEffect(bookId) {
         viewModel.loadBook(bookId)
     }
 
-    // システム戻るボタンのハンドリング
     BackHandler {
         if (showMenu) {
             viewModel.hideMenu()
@@ -217,96 +271,88 @@ fun ReaderScreen(
         }
     }
 
-    val currentBook = book
     if (currentBook == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize().background(readerBgColor), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
         return
     }
 
-    // 音量ボタン検知の処理
-    LaunchedEffect(volumeKeyEventFlow) {
-        volumeKeyEventFlow.collect { keyCode ->
-            if (settings.enableAutoScroll) {
-                if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                    viewModel.updateSettings(settings.copy(enableAutoScroll = false))
-                    return@collect
-                }
-            }
-        }
-    }
-
-    val currentNightMode = settings.epubEnableNightEyeStrainMode
-    val currentBlueLightFilter = settings.epubEnableBlueLightFilter
-    val currentBlueLightFilterOpacity = settings.epubBlueLightFilterOpacity
-
     val density = LocalDensity.current
-    var containerHeightDp by remember { mutableStateOf(800) }
-
+    var containerHeightDp by remember { mutableIntStateOf(800) }
     val isFullscreenActive = settings.enableFullscreen && !showMenu
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(readerBgColor)
-            .onGloballyPositioned { coordinates ->
-                with(density) {
-                    containerHeightDp = coordinates.size.height.toDp().value.toInt()
+            .onSizeChanged { size ->
+                val dp = with(density) { size.height.toDp().value.toInt() }
+                if (dp > 0 && dp != containerHeightDp) {
+                    containerHeightDp = dp
                 }
             }
     ) {
-        // ── 上部・下部余白を適用するコンテナ ──
-        // 【設計意図】
-        // 非全画面時（ステータスバー表示中）は statusBarsPadding() を適用して
-        // 本文がステータスバー表示（時計・バッテリー）と重なるのを防ぎます。
-        // 全画面時（ステータスバー非表示）は statusBarsPadding() を解除し、画面全体へ本文を広げます。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (!isFullscreenActive) {
-                        Modifier.statusBarsPadding()
-                    } else {
-                        Modifier
-                    }
-                )
+                .then(if (!isFullscreenActive) Modifier.statusBarsPadding() else Modifier)
                 .padding(top = settings.readerTopMargin.dp, bottom = settings.readerBottomMargin.dp)
         ) {
-            // コンテンツ描画部 (EPUB専用リーダー)
-            EpubContentView(
-                htmlContent = currentHtmlContent,
-                settings = settings,
-                currentIndex = currentBook.currentChapterIndex,
-                chaptersCount = epubInfo?.chapters?.size ?: 0,
-                targetScrollPosition = currentChapterScrollPos,
-                containerHeightDp = containerHeightDp,
-                volumeKeyEventFlow = volumeKeyEventFlow,
-                onProgressChanged = { index, scroll ->
-                    viewModel.updateProgress(index, scroll)
-                },
-                onToggleMenu = { viewModel.toggleMenu() },
-                onNavigateChapter = { nextIndex, initialScroll ->
-                    viewModel.loadEpubChapter(nextIndex, initialScroll)
-                },
-                onAddMemoBookmark = { selectedText, note ->
-                    viewModel.addMemoBookmark(selectedText, note)
-                },
-                onSettingsChanged = { viewModel.updateSettings(it) }
-            )
+            if (currentBook.formatType == BookFormat.CBZ) {
+                CbzContentView(
+                    cbzInfo = cbzInfo,
+                    settings = settings,
+                    initialPage = currentBook.currentChapterIndex,
+                    volumeKeyEventFlow = volumeKeyEventFlow,
+                    onPageChanged = { page ->
+                        viewModel.recordUserInteraction()
+                        viewModel.updateProgress(page, 0f)
+                    },
+                    onToggleMenu = { viewModel.toggleMenu() }
+                )
+            } else {
+                EpubContentView(
+                    htmlContent = currentHtmlContent,
+                    settings = settings,
+                    currentIndex = currentBook.currentChapterIndex,
+                    chaptersCount = epubInfo?.chapters?.size ?: 0,
+                    targetScrollPosition = currentChapterScrollPos,
+                    containerHeightDp = containerHeightDp,
+                    showMenu = showMenu,
+                    isForeground = isForeground,
+                    volumeKeyEventFlow = volumeKeyEventFlow,
+                    onProgressChanged = { index, scroll ->
+                        viewModel.updateProgress(index, scroll)
+                    },
+                    onToggleMenu = { viewModel.toggleMenu() },
+                    onNavigateChapter = { nextIndex, initialScroll ->
+                        viewModel.loadEpubChapter(nextIndex, initialScroll)
+                    },
+                    onUserInteraction = { viewModel.recordUserInteraction() },
+                    onSettingsChanged = { transform -> viewModel.updateSettings(transform) }
+                )
+            }
         }
 
-        // ── ブルーライトフィルター & ペーパーテクスチャ オーバーレイ ──
-        if (currentBlueLightFilter) {
+        val blueLightEnabled = if (currentBook.formatType == BookFormat.CBZ) {
+            settings.cbzEnableBlueLightFilter
+        } else {
+            settings.epubEnableBlueLightFilter
+        }
+        val blueLightOpacity = if (currentBook.formatType == BookFormat.CBZ) {
+            settings.cbzBlueLightFilterOpacity
+        } else {
+            settings.epubBlueLightFilterOpacity
+        }
+        if (blueLightEnabled) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF8F6B4A).copy(alpha = currentBlueLightFilterOpacity.coerceIn(0f, 1f)))
+                    .background(Color(0xFF8F6B4A).copy(alpha = blueLightOpacity.coerceIn(0f, 1f)))
             )
         }
 
-        // メニュー表示時に、メニュー外部（画面の他の部分）へのタップを検知してメニューを閉じる透明レイヤー
-        // ※ 描画順で先 = z-order が下になるため、この上に描画されるメニューバーのボタンが優先される
         if (showMenu) {
             Box(
                 modifier = Modifier
@@ -319,7 +365,6 @@ fun ReaderScreen(
             )
         }
 
-        // ── クイックメニュー (上部バー) ── ※ 透明レイヤーより後に描画 = z-order が上
         AnimatedVisibility(
             visible = showMenu,
             enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
@@ -332,10 +377,6 @@ fun ReaderScreen(
             )
         }
 
-        // ── クイックメニュー (下部バー) ── ※ 透明レイヤーより後に描画 = z-order が上
-        var showTocModal by remember { mutableStateOf(false) }
-        var showQuickSettingsModal by remember { mutableStateOf(false) }
-
         AnimatedVisibility(
             visible = showMenu,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
@@ -346,7 +387,7 @@ fun ReaderScreen(
                 settings = settings,
                 currentBook = currentBook,
                 epubChapters = epubInfo?.chapters,
-                onSettingsChanged = { viewModel.updateSettings(it) },
+                onSettingsChanged = { transform -> viewModel.updateSettings(transform) },
                 onChapterSelected = { chapterIndex, initialScroll ->
                     if (currentBook.formatType == BookFormat.EPUB) {
                         viewModel.loadEpubChapter(chapterIndex, initialScroll)
@@ -357,30 +398,32 @@ fun ReaderScreen(
                 onOpenToc = { showTocModal = true },
                 onOpenSettings = { showQuickSettingsModal = true },
                 onRsvpClick = { showRsvpDialog = true },
-                onBrightnessClick = { showBrightnessDialog = true }
+                onBrightnessClick = { showBrightnessDialog = true },
+                onAddBookmark = {
+                    viewModel.addBookmark()
+                    Toast.makeText(context, "しおりを追加しました", Toast.LENGTH_SHORT).show()
+                }
             )
         }
 
-        // ── RSVP 速読ダイアログ ──
         if (showRsvpDialog) {
             RsvpDialog(
                 htmlContent = currentHtmlContent,
                 settings = settings,
+                onUserInteraction = { viewModel.recordUserInteraction() },
                 onDismiss = { showRsvpDialog = false },
-                onSettingsChanged = { viewModel.updateSettings(it) }
+                onSettingsChanged = { transform -> viewModel.updateSettings(transform) }
             )
         }
 
-        // ── 画面輝度調整ダイアログ ──
         if (showBrightnessDialog) {
             BrightnessDialog(
                 settings = settings,
-                onSettingsChanged = { viewModel.updateSettings(it) },
+                onSettingsChanged = { transform -> viewModel.updateSettings(transform) },
                 onDismiss = { showBrightnessDialog = false }
             )
         }
 
-        // ── 全画面 目次モーダル ──
         if (showTocModal) {
             TocFullScreenModal(
                 chapters = epubInfo?.chapters ?: emptyList(),
@@ -394,21 +437,203 @@ fun ReaderScreen(
             )
         }
 
-        // ── 全画面 設定モーダル (フルサイズ設定画面の呼び出し) ──
         if (showQuickSettingsModal) {
-            androidx.compose.ui.window.Dialog(
+            Dialog(
                 onDismissRequest = { showQuickSettingsModal = false },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true)
+                properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true)
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    val settingsViewModel: cc.namekuji.tumugi.ui.settings.SettingsViewModel = org.koin.androidx.compose.koinViewModel()
-                    cc.namekuji.tumugi.ui.settings.SettingsScreen(
+                    val settingsViewModel: SettingsViewModel = org.koin.androidx.compose.koinViewModel()
+                    SettingsScreen(
                         viewModel = settingsViewModel,
-                        onMenuClick = {},
                         onBackClick = { showQuickSettingsModal = false }
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CbzContentView(
+    cbzInfo: CbzBookInfo?,
+    settings: AppSettings,
+    initialPage: Int,
+    volumeKeyEventFlow: SharedFlow<Int>,
+    onPageChanged: (Int) -> Unit,
+    onToggleMenu: () -> Unit
+) {
+    val pages = cbzInfo?.imagePaths ?: emptyList()
+    if (pages.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+
+    val safeInitial = initialPage.coerceIn(0, pages.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeInitial, pageCount = { pages.size })
+    val context = LocalContext.current
+
+    LaunchedEffect(pagerState.currentPage) {
+        onPageChanged(pagerState.currentPage)
+    }
+
+    val latestEnableVolNav by rememberUpdatedState(settings.enableVolumeKeyNav)
+    val latestDebounce by rememberUpdatedState(settings.volumeKeyDebounceMs)
+    var lastVolNavTime by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(volumeKeyEventFlow) {
+        volumeKeyEventFlow.collect { keyCode ->
+            if (!latestEnableVolNav) return@collect
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastVolNavTime < latestDebounce) return@collect
+            lastVolNavTime = now
+
+            val nextPage = if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                (pagerState.currentPage + 1).coerceAtMost(pages.lastIndex)
+            } else {
+                (pagerState.currentPage - 1).coerceAtLeast(0)
+            }
+            if (nextPage != pagerState.currentPage) {
+                pagerState.animateScrollToPage(nextPage)
+            }
+        }
+    }
+
+    val colorFilter = remember(settings.cbzGrayscale, settings.cbzInvertColor, settings.cbzEnableNightEyeStrainMode) {
+        when {
+            settings.cbzEnableNightEyeStrainMode -> {
+                ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.35f, 0.35f, 0.35f, 0f, 0f,
+                            0f, 0f, 0f, 0f, 0f,
+                            0f, 0f, 0f, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+            }
+            settings.cbzInvertColor -> {
+                ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            -1f, 0f, 0f, 0f, 255f,
+                            0f, -1f, 0f, 0f, 255f,
+                            0f, 0f, -1f, 0f, 255f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+            }
+            settings.cbzGrayscale -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+            else -> null
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        reverseLayout = settings.cbzDirection == CbzDirection.RTL,
+        key = { pages[it] },
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleMenu
+            )
+    ) { pageIndex ->
+        val virtualPath = pages[pageIndex]
+        val pageFile by produceState<File?>(initialValue = null, virtualPath) {
+            value = withContext(Dispatchers.IO) {
+                CbzParser.getPageFile(context, virtualPath)
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val file = pageFile
+            if (file != null) {
+                val request = remember(file.absolutePath, context) {
+                    ImageRequest.Builder(context)
+                        .data(file)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = "ページ ${pageIndex + 1}",
+                    contentScale = ContentScale.Fit,
+                    colorFilter = colorFilter,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
+        }
+    }
+}
+
+private fun computeScrollStepExpr(
+    amountKey: String,
+    direction: EpubDirection,
+    cssWidth: Int,
+    cssHeight: Int,
+    fontSize: Int,
+    lineSpacing: Float
+): String {
+    val pageSpan = if (direction == EpubDirection.VERTICAL) cssWidth else cssHeight
+    return when (amountKey) {
+        "PAGE_05" -> "($pageSpan * 0.5)"
+        "PAGE_03" -> "($pageSpan * 0.3)"
+        "LINES_3" -> "($fontSize * $lineSpacing * 3)"
+        "LINES_5" -> "($fontSize * $lineSpacing * 5)"
+        "LINES_10" -> "($fontSize * $lineSpacing * 10)"
+        else -> "$pageSpan"
+    }
+}
+
+private suspend fun copyUriToLocalCache(
+    context: Context,
+    uriStr: String?,
+    prefix: String,
+    defaultExt: String
+): String? {
+    if (uriStr.isNullOrBlank()) return null
+    return withContext(Dispatchers.IO) {
+        try {
+            val hash = uriStr.hashCode().toString()
+            val lower = uriStr.lowercase()
+            val ext = when {
+                lower.endsWith(".otf") -> "otf"
+                lower.endsWith(".ttf") -> "ttf"
+                lower.endsWith(".png") -> "png"
+                lower.endsWith(".webp") -> "webp"
+                lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "jpg"
+                else -> defaultExt
+            }
+            val tempFile = File(context.cacheDir, "${prefix}${hash}.$ext")
+            if (tempFile.exists() && tempFile.length() > 0) {
+                return@withContext "file://${tempFile.absolutePath}"
+            }
+            context.cacheDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith(prefix) && file.name != tempFile.name) {
+                    file.delete()
+                }
+            }
+            val uri = Uri.parse(uriStr)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tempFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (tempFile.exists() && tempFile.length() > 0) {
+                "file://${tempFile.absolutePath}"
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 }
@@ -421,71 +646,82 @@ fun EpubContentView(
     chaptersCount: Int,
     targetScrollPosition: Float,
     containerHeightDp: Int,
-    volumeKeyEventFlow: kotlinx.coroutines.flow.SharedFlow<Int>,
+    showMenu: Boolean,
+    isForeground: Boolean,
+    volumeKeyEventFlow: SharedFlow<Int>,
     onProgressChanged: (Int, Float) -> Unit,
     onToggleMenu: () -> Unit,
     onNavigateChapter: (Int, Float?) -> Unit,
-    onAddMemoBookmark: (String, String) -> Unit,
-    onSettingsChanged: (AppSettings) -> Unit
+    onUserInteraction: () -> Unit,
+    onSettingsChanged: ((AppSettings) -> AppSettings) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
-    var cssWidth by remember { mutableStateOf(360) }
-    var cssHeight by remember { mutableStateOf(640) }
+    var cssWidth by remember { mutableIntStateOf(360) }
+    var cssHeight by remember { mutableIntStateOf(640) }
 
-    var pullDirection by remember { mutableStateOf(0) } // 0 = none, 1 = prev, 2 = next
-    var pullAmount by remember { mutableStateOf(0f) }
-    var pullProgress by remember { mutableStateOf(0f) }
-    var startX by remember { mutableStateOf(0f) }
-    var startY by remember { mutableStateOf(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    var startedAtEdgeBack by remember { mutableStateOf(false) }
-    var startedAtEdgeFwd by remember { mutableStateOf(false) }
+    var pullDirection by remember { mutableIntStateOf(0) }
+    var pullProgress by remember { mutableFloatStateOf(0f) }
+    val dragState = remember { TouchDragState() }
 
-    val calculateProgress = remember {
-        { dragDistance: Float ->
-            if (dragDistance <= 0f) 0f
-            else {
-                val ratio = dragDistance / 250f
-                val tensioned = Math.log(1.0 + ratio * 1.71828).toFloat()
-                tensioned.coerceIn(0f, 1f)
-            }
-        }
+    val tapStepExpr = remember(
+        settings.navTapScrollAmount,
+        settings.epubDirection,
+        cssWidth,
+        cssHeight,
+        settings.epubFontSize,
+        settings.epubLineSpacing
+    ) {
+        computeScrollStepExpr(
+            settings.navTapScrollAmount,
+            settings.epubDirection,
+            cssWidth,
+            cssHeight,
+            settings.epubFontSize,
+            settings.epubLineSpacing
+        )
     }
 
-    val tapStepExpr = remember(settings.navTapScrollAmount, cssWidth, cssHeight, settings.epubFontSize, settings.epubLineSpacing) {
-        when (settings.navTapScrollAmount) {
-            "PAGE_05" -> "(${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight} * 0.5)"
-            "PAGE_03" -> "(${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight} * 0.3)"
-            "LINES_3" -> "(${settings.epubFontSize} * ${settings.epubLineSpacing} * 3)"
-            "LINES_5" -> "(${settings.epubFontSize} * ${settings.epubLineSpacing} * 5)"
-            "LINES_10" -> "(${settings.epubFontSize} * ${settings.epubLineSpacing} * 10)"
-            else -> "${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight}"
-        }
+    val volumeStepExpr = remember(
+        settings.navVolumeScrollAmount,
+        settings.epubDirection,
+        cssWidth,
+        cssHeight,
+        settings.epubFontSize,
+        settings.epubLineSpacing
+    ) {
+        computeScrollStepExpr(
+            settings.navVolumeScrollAmount,
+            settings.epubDirection,
+            cssWidth,
+            cssHeight,
+            settings.epubFontSize,
+            settings.epubLineSpacing
+        )
     }
 
-    val volumeStepExpr = remember(settings.navVolumeScrollAmount, cssWidth, cssHeight, settings.epubFontSize, settings.epubLineSpacing) {
-        when (settings.navVolumeScrollAmount) {
-            "PAGE_05" -> "(${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight} * 0.5)"
-            "PAGE_03" -> "(${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight} * 0.3)"
-            "LINES_3" -> "(${settings.epubFontSize} * ${settings.epubLineSpacing} * 3)"
-            "LINES_5" -> "(${settings.epubFontSize} * ${settings.epubLineSpacing} * 5)"
-            "LINES_10" -> "(${settings.epubFontSize} * ${settings.epubLineSpacing} * 10)"
-            else -> "${if (settings.epubDirection == EpubDirection.VERTICAL) cssWidth else cssHeight}"
-        }
-    }
-
-    // ページロード＋スクロール初期化完了状態
     var isPageReady by remember { mutableStateOf(false) }
 
+    // 最新値をリスナーから参照するための rememberUpdatedState
+    val latestSettings by rememberUpdatedState(settings)
+    val latestCurrentIndex by rememberUpdatedState(currentIndex)
+    val latestChaptersCount by rememberUpdatedState(chaptersCount)
+    val latestTargetScrollPos by rememberUpdatedState(targetScrollPosition)
+    val latestTapStepExpr by rememberUpdatedState(tapStepExpr)
+    val latestVolumeStepExpr by rememberUpdatedState(volumeStepExpr)
+    val latestOnProgressChanged by rememberUpdatedState(onProgressChanged)
+    val latestOnToggleMenu by rememberUpdatedState(onToggleMenu)
+    val latestOnNavigateChapter by rememberUpdatedState(onNavigateChapter)
+    val latestOnUserInteraction by rememberUpdatedState(onUserInteraction)
+    val latestIsPageReady by rememberUpdatedState(isPageReady)
 
-
-    var autoScrollCountdown by remember { mutableStateOf(0) }
+    var autoScrollCountdown by remember { mutableIntStateOf(0) }
     LaunchedEffect(settings.enableAutoScroll) {
         if (settings.enableAutoScroll && settings.countdownSeconds > 0) {
             autoScrollCountdown = settings.countdownSeconds
             while (autoScrollCountdown > 0) {
-                kotlinx.coroutines.delay(1000L)
+                delay(1000L)
                 autoScrollCountdown--
             }
         } else {
@@ -493,49 +729,64 @@ fun EpubContentView(
         }
     }
 
-    // 自動スクロール
-    LaunchedEffect(settings.enableAutoScroll, settings.autoScrollSpeed, isPageReady, autoScrollCountdown) {
-        if (settings.enableAutoScroll && isPageReady && autoScrollCountdown == 0) {
-            val speed = settings.autoScrollSpeed
-            val delayMs = 30L
-            val step = speed * 0.2f
+    // 自動スクロール（メニュー表示中やバックグラウンド時は一時停止）
+    LaunchedEffect(
+        webViewInstance,
+        settings.enableAutoScroll,
+        settings.autoScrollSpeed,
+        settings.epubDirection,
+        isPageReady,
+        autoScrollCountdown,
+        showMenu,
+        isForeground
+    ) {
+        val webView = webViewInstance ?: return@LaunchedEffect
+        if (settings.enableAutoScroll && isPageReady && autoScrollCountdown == 0 && !showMenu && isForeground) {
+            val step = settings.autoScrollSpeed * 0.2f
+            val isVertical = settings.epubDirection == EpubDirection.VERTICAL
             while (true) {
-                kotlinx.coroutines.delay(delayMs)
-                webViewInstance?.let { webView ->
-                    if (settings.epubDirection == EpubDirection.VERTICAL) {
-                        webView.evaluateJavascript("window.scrollBy(-$step, 0);", null)
-                    } else {
-                        webView.evaluateJavascript("window.scrollBy(0, $step);", null)
-                    }
+                delay(30L)
+                latestOnUserInteraction()
+                if (isVertical) {
+                    webView.evaluateJavascript("window.scrollBy(-$step, 0);", null)
+                } else {
+                    webView.evaluateJavascript("window.scrollBy(0, $step);", null)
                 }
             }
         }
     }
 
-    // 音量ボタン検知の処理 (EPUB)
+    // 音量ボタン検知（EPUB）
+    var lastVolumeKeyTime by remember { mutableLongStateOf(0L) }
     LaunchedEffect(volumeKeyEventFlow) {
         volumeKeyEventFlow.collect { keyCode ->
-            if (settings.enableAutoScroll) {
-                if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                    onSettingsChanged(settings.copy(enableAutoScroll = false))
-                    return@collect
-                }
+            val s = latestSettings
+            latestOnUserInteraction()
+            if (s.enableAutoScroll && keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                onSettingsChanged { it.copy(enableAutoScroll = false) }
+                return@collect
             }
-            if (settings.enableVolumeKeyNav) {
+            if (s.enableVolumeKeyNav) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastVolumeKeyTime < s.volumeKeyDebounceMs) return@collect
+                lastVolumeKeyTime = now
+
                 val isNext = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-                val isVertical = settings.epubDirection == EpubDirection.VERTICAL
+                val isVertical = s.epubDirection == EpubDirection.VERTICAL
                 val webView = webViewInstance ?: return@collect
                 val js = getPageNavigationJs(
                     isForward = isNext,
                     isVertical = isVertical,
-                    stepExpr = volumeStepExpr
+                    stepExpr = latestVolumeStepExpr
                 )
+                val idx = latestCurrentIndex
+                val total = latestChaptersCount
                 webView.evaluateJavascript(js) { res ->
                     if (res?.trim() == "true") {
-                        if (isNext && currentIndex < chaptersCount - 1) {
-                            onNavigateChapter(currentIndex + 1, null)
-                        } else if (!isNext && currentIndex > 0) {
-                            onNavigateChapter(currentIndex - 1, null)
+                        if (isNext && idx < total - 1) {
+                            latestOnNavigateChapter(idx + 1, null)
+                        } else if (!isNext && idx > 0) {
+                            latestOnNavigateChapter(idx - 1, null)
                         }
                     }
                 }
@@ -543,82 +794,60 @@ fun EpubContentView(
         }
     }
 
-    // フォントファイルをキャッシュディレクトリに非同期でコピーして file:/// パスを取得
     var localFontPath by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(settings.epubCustomFontUri) {
-        val uriStr = settings.epubCustomFontUri
-        if (uriStr != null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    context.cacheDir.listFiles()?.forEach { file ->
-                        if (file.name.startsWith("active_reader_font_")) {
-                            file.delete()
-                        }
-                    }
-                    val uri = Uri.parse(uriStr)
-                    val fontHash = uriStr.hashCode().toString()
-                    val extension = if (uriStr.lowercase().endsWith(".otf")) "otf" else "ttf"
-                    val tempFile = java.io.File(context.cacheDir, "active_reader_font_${fontHash}.$extension")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        tempFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    if (tempFile.exists()) {
-                        localFontPath = "file://${tempFile.absolutePath}"
-                    }
-                } catch (e: Exception) {
-                    localFontPath = null
-                }
-            }
+        localFontPath = copyUriToLocalCache(context, settings.epubCustomFontUri, "active_reader_font_", "ttf")
+    }
+
+    var localBgImagePath by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(settings.epubBackgroundType, settings.epubBackgroundImageUri) {
+        localBgImagePath = if (settings.epubBackgroundType == BackgroundType.IMAGE) {
+            copyUriToLocalCache(context, settings.epubBackgroundImageUri, "active_reader_bg_", "jpg")
         } else {
-            localFontPath = null
+            null
         }
     }
 
-    // HTMLコンテンツが変更されたらWebViewにロード
-    // 【設計意図】
-    // 画面初期化時に webViewInstance が遅延してバインドされた場合でも即座に描画を発火させるため、
-    // webViewInstance をキーに含めます。また、htmlContentが空の場合は無駄なロードとスピナー表示を抑制します。
+    // HTML / 構造キーを追跡し、CSS変更のみの場合はリロードせず高速差し替えする
+    var loadedStructureKey by remember { mutableStateOf<Triple<String, EpubDirection, Int>?>(null) }
+
     LaunchedEffect(
         webViewInstance,
         htmlContent,
         localFontPath,
+        localBgImagePath,
         containerHeightDp,
         settings.epubFontSize,
         settings.epubLineSpacing,
         settings.epubMargin,
         settings.epubDirection,
+        settings.epubBackgroundType,
         settings.epubBackgroundColor,
         settings.epubTextColor,
         settings.epubRubySize,
+        settings.showRuby,
         settings.epubCustomCss,
         settings.forceCssOverwrite,
         settings.epubEnableNightEyeStrainMode
     ) {
         val webView = webViewInstance ?: return@LaunchedEffect
         if (htmlContent.isEmpty()) return@LaunchedEffect
-        isPageReady = false // 新しいページのロード開始時にローディングを回す
-        if (settings.epubDirection != EpubDirection.VERTICAL) {
-            webView.scrollTo(0, 0)
-        }
 
         val isVertical = settings.epubDirection == EpubDirection.VERTICAL
+        val structureKey = Triple(htmlContent, settings.epubDirection, if (isVertical) containerHeightDp else 0)
 
-        // テキストカラー: 設定された文字色を使用
         val bgColor = settings.epubBackgroundColor
         val textColor = settings.epubTextColor
-
         val imp = if (settings.forceCssOverwrite) " !important" else ""
         val selector = if (settings.forceCssOverwrite) "body, body *" else "body"
 
-        // カスタムフォント CSS
         val defaultFontUrl = "file:///android_asset/fonts/NotoSansJP-Regular.ttf"
-        val customFontCss = if (localFontPath != null) {
+        val safeFontPath = localFontPath?.replace("'", "\\'")
+        val customFontCss = if (safeFontPath != null) {
             """
             @font-face {
                 font-family: 'CustomFont';
-                src: url('$localFontPath');
+                src: url('$safeFontPath');
             }
             $selector { font-family: 'CustomFont', sans-serif$imp; }
             """.trimIndent()
@@ -632,12 +861,11 @@ fun EpubContentView(
             """.trimIndent()
         }
 
-        // 背景CSS (色 or 画像)
-        val backgroundCss = if (settings.epubBackgroundType == BackgroundType.IMAGE &&
-                settings.epubBackgroundImageUri != null) {
+        val safeBgImage = localBgImagePath?.replace("'", "\\'")
+        val backgroundCss = if (settings.epubBackgroundType == BackgroundType.IMAGE && safeBgImage != null) {
             """
             body {
-                background-image: url('${settings.epubBackgroundImageUri}');
+                background-image: url('$safeBgImage');
                 background-size: cover;
                 background-repeat: no-repeat;
                 background-attachment: fixed;
@@ -648,8 +876,6 @@ fun EpubContentView(
         }
 
         val dirSelector = if (settings.forceCssOverwrite) "html, body, div, p, span, section, article" else "html, body"
-        // 縦書き: writing-mode + 横スクロール設定
-        // 横書き: デフォルト（縦スクロール）
         val directionCss = if (isVertical) {
             """
             $dirSelector {
@@ -681,89 +907,131 @@ fun EpubContentView(
             """.trimIndent()
         }
 
-        val viewportTag = """<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">"""
-        val styleTag = """
-            <style>
-                * {
-                    -webkit-user-select: text !important;
-                    user-select: text !important;
-                }
-                ::selection {
-                    background: rgba(128, 128, 128, 0.3) !important;
-                }
-                ::-webkit-selection {
-                    background: rgba(128, 128, 128, 0.3) !important;
-                }
-                $selector {
-                    font-size: ${settings.epubFontSize}px$imp;
-                    line-height: ${settings.epubLineSpacing}$imp;
-                    color: $textColor$imp;
-                }
-                rt {
-                    font-size: ${settings.epubRubySize}em$imp;
-                    display: ${if (settings.epubRubySize == 0.0f) "none" else "ruby-text"}$imp;
-                }
-                ${if (settings.epubEnableNightEyeStrainMode) "body, body * { background-color: #000000 !important; color: #FF3B30 !important; }" else ""}
-                img {
-                    max-width: 100%;
-                    height: auto;
-                }
-                $backgroundCss
-                $customFontCss
-                $directionCss
-                /* Custom CSS */
-                ${settings.epubCustomCss}
-            </style>
+        val rubyCss = if (!settings.showRuby || settings.epubRubySize == 0.0f) {
+            "rt, rp { display: none !important; }"
+        } else {
+            "rt { font-size: ${settings.epubRubySize}em$imp; display: ruby-text$imp; }"
+        }
+        val nightModeCss = if (settings.epubEnableNightEyeStrainMode) {
+            "body, body * { background-color: #000000 !important; background-image: none !important; color: #FF3B30 !important; }"
+        } else {
+            ""
+        }
+        val safeCustomCss = settings.epubCustomCss.replace(STYLE_CLOSE_TAG_REGEX, "")
+
+        val styleBody = """
+            * {
+                -webkit-user-select: text !important;
+                user-select: text !important;
+            }
+            ::selection { background: rgba(128, 128, 128, 0.3) !important; }
+            ::-webkit-selection { background: rgba(128, 128, 128, 0.3) !important; }
+            $selector {
+                font-size: ${settings.epubFontSize}px$imp;
+                line-height: ${settings.epubLineSpacing}$imp;
+                color: $textColor$imp;
+            }
+            $rubyCss
+            img { max-width: 100%; height: auto; }
+            $backgroundCss
+            $customFontCss
+            $directionCss
+            $nightModeCss
+            $safeCustomCss
         """.trimIndent()
 
-        var processedHtml = htmlContent
+        if (loadedStructureKey == structureKey && isPageReady) {
+            val quotedCss = JSONObject.quote(styleBody)
+            webView.evaluateJavascript(
+                "(function(){ var s = document.getElementById('tumugi-style'); if (s) { s.textContent = $quotedCss; } })()",
+                null
+            )
+            return@LaunchedEffect
+        }
+
+        loadedStructureKey = structureKey
+        isPageReady = false
+        if (!isVertical) {
+            webView.scrollTo(0, 0)
+        }
+
+        val viewportTag = """<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">"""
+        val styleTag = """<style id="tumugi-style">$styleBody</style>"""
         val headContent = "$viewportTag\n$styleTag"
-        if (processedHtml.contains("</head>", ignoreCase = true)) {
-            processedHtml = processedHtml.replace("</head>", "$headContent</head>", ignoreCase = true)
-        } else if (processedHtml.contains("<head>", ignoreCase = true)) {
-            processedHtml = processedHtml.replace("<head>", "<head>$headContent", ignoreCase = true)
-        } else {
-            processedHtml = "$headContent$processedHtml"
+
+        val sanitizedHtml = htmlContent.replace(SCRIPT_TAG_REGEX, "")
+        val processedHtml = when {
+            sanitizedHtml.contains("</head>", ignoreCase = true) -> {
+                val idx = sanitizedHtml.indexOf("</head>", ignoreCase = true)
+                sanitizedHtml.substring(0, idx) + headContent + sanitizedHtml.substring(idx)
+            }
+            sanitizedHtml.contains("<head>", ignoreCase = true) -> {
+                val idx = sanitizedHtml.indexOf("<head>", ignoreCase = true) + 6
+                sanitizedHtml.substring(0, idx) + headContent + sanitizedHtml.substring(idx)
+            }
+            else -> "$headContent$sanitizedHtml"
         }
 
         webView.loadDataWithBaseURL("file:///", processedHtml, "text/html", "UTF-8", null)
     }
 
-    // 【設計意図】
-    // WebViewの onPageFinished や evaluateJavascript コールバックが環境依存や重いレンダリングにより
-    // 遅延・無応答となった場合でも、ユーザーがスピナーでスタックされるのを防ぐセーフティフォールバックタイマー。
+    // セーフティフォールバックタイマー
     LaunchedEffect(htmlContent, isPageReady) {
         if (!isPageReady && htmlContent.isNotEmpty()) {
-            kotlinx.coroutines.delay(1200L)
+            delay(1200L)
             if (!isPageReady) {
                 isPageReady = true
             }
         }
     }
 
-    val bgColor = settings.epubBackgroundColor
-    val isDarkBg = bgColor.uppercase() in listOf("#121212", "#1A2332", "#000000", "#0D0D0D")
+    // ライフサイクル連動 (WebView onPause / onResume)
+    DisposableEffect(lifecycleOwner, webViewInstance) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> webViewInstance?.onPause()
+                Lifecycle.Event.ON_RESUME -> webViewInstance?.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    val isDarkBg = remember(settings.epubBackgroundColor, settings.epubEnableNightEyeStrainMode) {
+        settings.epubEnableNightEyeStrainMode ||
+            settings.epubBackgroundColor.uppercase() in DARK_BG_HEXES ||
+            !isColorLight(parseColorOrDefault(settings.epubBackgroundColor, Color.White))
+    }
+    val spinnerBgColor = remember(settings.epubBackgroundColor, settings.epubEnableNightEyeStrainMode) {
+        if (settings.epubEnableNightEyeStrainMode) Color.Black
+        else parseColorOrDefault(settings.epubBackgroundColor, Color.White)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             factory = { ctx ->
+                val isDebuggable = (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                WebView.setWebContentsDebuggingEnabled(isDebuggable)
+
+                var lastReportedProgress = -1f
                 WebView(ctx).apply {
                     webViewInstance = this
-                    // WebViewのデバッグを有効化（Chromeデベロッパーツール接続用）
-                    WebView.setWebContentsDebuggingEnabled(true)
-                    
                     val webSettings = this.settings
                     @Suppress("SetJavaScriptEnabled")
                     webSettings.javaScriptEnabled = true
                     webSettings.domStorageEnabled = true
                     webSettings.allowFileAccess = true
                     webSettings.allowContentAccess = true
-                    // 縦書きモード時の横スクロールを有効化
                     isHorizontalScrollBarEnabled = true
                     isVerticalScrollBarEnabled = true
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     isFocusable = true
                     isFocusableInTouchMode = true
+
                     addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                         val densityVal = resources.displayMetrics.density
                         val w = (width / densityVal).toInt()
@@ -771,99 +1039,81 @@ fun EpubContentView(
                         if (w > 0 && w != cssWidth) cssWidth = w
                         if (h > 0 && h != cssHeight) cssHeight = h
                     }
-                }
-            },
-            update = { webView ->
-                // 最新の状態値をキャプチャするために、リスナー類を update ブロックで再設定する
-                webView.webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        val scrollAction = {
-                            if (targetScrollPosition > 0.001f) {
-                                if (settings.epubDirection == EpubDirection.VERTICAL) {
-                                    val js = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var range = el.scrollWidth - el.clientWidth;
-                                            if (range <= 0) return;
-                                            var initialX = window.scrollX || el.scrollLeft;
-                                            var targetX = 0;
-                                            if (initialX <= 1) {
-                                                // 負の座標系 (0が右端、-rangeが左端)
-                                                targetX = -($targetScrollPosition * range);
-                                            } else {
-                                                // 正の座標系 (rangeが右端、0が左端)
-                                                targetX = range - ($targetScrollPosition * range);
-                                            }
-                                            window.scrollTo(targetX, 0);
-                                        })()
-                                    """.trimIndent()
-                                    view?.evaluateJavascript(js) {
-                                        view?.postDelayed({ isPageReady = true }, 200)
-                                    }
-                                } else {
-                                    val js = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var range = el.scrollHeight - el.clientHeight;
-                                            if (range <= 0) return;
-                                            window.scrollTo(0, $targetScrollPosition * range);
-                                        })()
-                                    """.trimIndent()
-                                    view?.evaluateJavascript(js) {
-                                        view?.postDelayed({ isPageReady = true }, 200)
-                                    }
-                                }
-                            } else {
-                                if (settings.epubDirection == EpubDirection.VERTICAL) {
-                                    val js = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var range = el.scrollWidth - el.clientWidth;
-                                            if (range <= 0) return;
-                                            var initialX = window.scrollX || el.scrollLeft;
-                                            var targetX = (initialX <= 1) ? 0 : range;
-                                            window.scrollTo(targetX, 0);
-                                        })()
-                                    """.trimIndent()
-                                    view?.evaluateJavascript(js) {
-                                        view?.postDelayed({ isPageReady = true }, 200)
-                                    }
-                                } else {
-                                    view?.scrollTo(0, 0)
-                                    view?.postDelayed({ isPageReady = true }, 200)
-                                }
-                            }
-                        }
-                        view?.postDelayed({ scrollAction() }, 150)
-                    }
-                }
 
-                webView.setOnScrollChangeListener { _, _, _, _, _ ->
-                    if (!isPageReady) return@setOnScrollChangeListener
-                    if (settings.epubDirection == EpubDirection.VERTICAL) {
-                        webView.evaluateJavascript(
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            handler.removeCallbacksAndMessages(null)
+                            handler.postDelayed({
+                                val s = latestSettings
+                                val targetPos = latestTargetScrollPos
+                                val isVertical = s.epubDirection == EpubDirection.VERTICAL
+                                if (targetPos > 0.001f) {
+                                    if (isVertical) {
+                                        val js = """
+                                            (function(){
+                                                var el = document.documentElement;
+                                                var range = el.scrollWidth - el.clientWidth;
+                                                if (range <= 0) return;
+                                                var initialX = window.scrollX || el.scrollLeft;
+                                                var targetX = (initialX <= 1) ? -($targetPos * range) : range - ($targetPos * range);
+                                                window.scrollTo(targetX, 0);
+                                            })()
+                                        """.trimIndent()
+                                        view?.evaluateJavascript(js) {
+                                            handler.postDelayed({ isPageReady = true }, 180)
+                                        }
+                                    } else {
+                                        val js = """
+                                            (function(){
+                                                var el = document.documentElement;
+                                                var range = el.scrollHeight - el.clientHeight;
+                                                if (range <= 0) return;
+                                                window.scrollTo(0, $targetPos * range);
+                                            })()
+                                        """.trimIndent()
+                                        view?.evaluateJavascript(js) {
+                                            handler.postDelayed({ isPageReady = true }, 180)
+                                        }
+                                    }
+                                } else {
+                                    if (isVertical) {
+                                        val js = """
+                                            (function(){
+                                                var el = document.documentElement;
+                                                var range = el.scrollWidth - el.clientWidth;
+                                                if (range <= 0) return;
+                                                var initialX = window.scrollX || el.scrollLeft;
+                                                window.scrollTo((initialX <= 1) ? 0 : range, 0);
+                                            })()
+                                        """.trimIndent()
+                                        view?.evaluateJavascript(js) {
+                                            handler.postDelayed({ isPageReady = true }, 180)
+                                        }
+                                    } else {
+                                        view?.scrollTo(0, 0)
+                                        handler.postDelayed({ isPageReady = true }, 180)
+                                    }
+                                }
+                            }, 120)
+                        }
+                    }
+
+                    setOnScrollChangeListener { _, _, _, _, _ ->
+                        if (!latestIsPageReady) return@setOnScrollChangeListener
+                        latestOnUserInteraction()
+                        val isVertical = latestSettings.epubDirection == EpubDirection.VERTICAL
+                        val js = if (isVertical) {
                             """
                             (function(){
                                 var el = document.documentElement;
                                 var range = el.scrollWidth - el.clientWidth;
                                 if (range <= 0) return 0;
                                 var scrollLeft = window.scrollX || el.scrollLeft;
-                                if (scrollLeft <= 0) {
-                                    // 負の座標系
-                                    return Math.abs(scrollLeft) / range;
-                                } else {
-                                    // 正の座標系（右端がrangeでスクロールするにつれて0へ減少）
-                                    return (range - scrollLeft) / range;
-                                }
+                                return (scrollLeft <= 0) ? Math.abs(scrollLeft) / range : (range - scrollLeft) / range;
                             })()
                             """.trimIndent()
-                        ) { result ->
-                            val progress = result?.trim()?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
-                            onProgressChanged(currentIndex, progress)
-                        }
-                    } else {
-                        webView.evaluateJavascript(
+                        } else {
                             """
                             (function(){
                                 var el = document.documentElement;
@@ -872,262 +1122,160 @@ fun EpubContentView(
                                 return window.scrollY / range;
                             })()
                             """.trimIndent()
-                        ) { result ->
+                        }
+                        evaluateJavascript(js) { result ->
                             val progress = result?.trim()?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
-                            onProgressChanged(currentIndex, progress)
+                            if (abs(progress - lastReportedProgress) >= 0.005f || progress <= 0.01f || progress >= 0.99f) {
+                                lastReportedProgress = progress
+                                latestOnProgressChanged(latestCurrentIndex, progress)
+                            }
                         }
                     }
-                }
 
-                val density = webView.resources.displayMetrics.density
-                val detector = android.view.GestureDetector(webView.context, object : android.view.GestureDetector.SimpleOnGestureListener() {
-                    override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
-                        val viewWidth = webView.width
-                        val viewHeight = webView.height
-                        val x = e.x
-                        val y = e.y
+                    val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+                        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                            latestOnUserInteraction()
+                            val viewWidth = width
+                            val viewHeight = height
+                            val x = e.x
+                            val y = e.y
 
-                        val isLeftTap = x < viewWidth * 0.25f
-                        val isRightTap = x > viewWidth * 0.75f
-                        val isCenterTap = x > viewWidth * 0.35f && x < viewWidth * 0.65f &&
-                                          y > viewHeight * 0.30f && y < viewHeight * 0.70f
-
-                        if (isCenterTap) {
-                            onToggleMenu()
-                            return true
-                        }
-                        if (isLeftTap) {
-                            if (settings.epubDirection == EpubDirection.VERTICAL) {
-                                if (settings.navAllowedInput == NavAllowedInput.SCROLL_ONLY) {
-                                    val checkJs = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var oldX = window.scrollX || el.scrollLeft;
-                                            window.scrollBy(-1, 0);
-                                            var newX = window.scrollX || el.scrollLeft;
-                                            var atEdge = Math.abs(newX - oldX) < 0.5;
-                                            if (!atEdge) {
-                                                window.scrollBy(1, 0);
-                                            }
-                                            return atEdge;
-                                        })()
-                                    """.trimIndent()
-                                    webView.evaluateJavascript(checkJs) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, null)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    val js = getPageNavigationJs(isForward = true, isVertical = true, stepExpr = tapStepExpr)
-                                    webView.evaluateJavascript(js) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, null)
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                if (settings.navAllowedInput == NavAllowedInput.SCROLL_ONLY) {
-                                    val checkJs = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var oldY = window.scrollY || el.scrollTop;
-                                            window.scrollBy(0, -1);
-                                            var newY = window.scrollY || el.scrollTop;
-                                            var atEdge = Math.abs(newY - oldY) < 0.5;
-                                            if (!atEdge) {
-                                                window.scrollBy(0, 1);
-                                            }
-                                            return atEdge;
-                                        })()
-                                    """.trimIndent()
-                                    webView.evaluateJavascript(checkJs) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, null)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    val js = getPageNavigationJs(isForward = false, isVertical = false, stepExpr = tapStepExpr)
-                                    webView.evaluateJavascript(js) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, null)
-                                            }
-                                        }
-                                    }
-                                }
+                            val isCenterTap = x > viewWidth * 0.35f && x < viewWidth * 0.65f &&
+                                y > viewHeight * 0.30f && y < viewHeight * 0.70f
+                            if (isCenterTap) {
+                                latestOnToggleMenu()
+                                return true
                             }
-                            return true
-                        } else if (isRightTap) {
-                            if (settings.epubDirection == EpubDirection.VERTICAL) {
-                                if (settings.navAllowedInput == NavAllowedInput.SCROLL_ONLY) {
-                                    val checkJs = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var oldX = window.scrollX || el.scrollLeft;
-                                            window.scrollBy(1, 0);
-                                            var newX = window.scrollX || el.scrollLeft;
-                                            var atEdge = Math.abs(newX - oldX) < 0.5;
-                                            if (!atEdge) {
-                                                window.scrollBy(-1, 0);
-                                            }
-                                            return atEdge;
-                                        })()
-                                    """.trimIndent()
-                                    webView.evaluateJavascript(checkJs) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, null)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    val js = getPageNavigationJs(isForward = false, isVertical = true, stepExpr = tapStepExpr)
-                                    webView.evaluateJavascript(js) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex > 0) {
-                                                onNavigateChapter(currentIndex - 1, null)
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                if (settings.navAllowedInput == NavAllowedInput.SCROLL_ONLY) {
-                                    val checkJs = """
-                                        (function(){
-                                            var el = document.documentElement;
-                                            var oldY = window.scrollY || el.scrollTop;
-                                            window.scrollBy(0, 1);
-                                            var newY = window.scrollY || el.scrollTop;
-                                            var atEdge = Math.abs(newY - oldY) < 0.5;
-                                            if (!atEdge) {
-                                                window.scrollBy(0, -1);
-                                            }
-                                            return atEdge;
-                                        })()
-                                    """.trimIndent()
-                                    webView.evaluateJavascript(checkJs) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, null)
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    val js = getPageNavigationJs(isForward = true, isVertical = false, stepExpr = tapStepExpr)
-                                    webView.evaluateJavascript(js) { res ->
-                                        if (res?.trim() == "true") {
-                                            if (currentIndex < chaptersCount - 1) {
-                                                onNavigateChapter(currentIndex + 1, null)
-                                            }
-                                        }
+
+                            val isLeftTap = x < viewWidth * 0.25f
+                            val isRightTap = x > viewWidth * 0.75f
+                            if (!isLeftTap && !isRightTap) return false
+
+                            val s = latestSettings
+                            val isVertical = s.epubDirection == EpubDirection.VERTICAL
+                            // 縦書き: 左=次へ, 右=前へ / 横書き: 左=前へ, 右=次へ
+                            val isForward = if (isVertical) isLeftTap else isRightTap
+                            val stepExpr = if (s.navAllowedInput == NavAllowedInput.SCROLL_ONLY) "0" else latestTapStepExpr
+                            val js = getPageNavigationJs(isForward = isForward, isVertical = isVertical, stepExpr = stepExpr)
+
+                            val idx = latestCurrentIndex
+                            val total = latestChaptersCount
+                            evaluateJavascript(js) { res ->
+                                if (res?.trim() == "true") {
+                                    if (isForward && idx < total - 1) {
+                                        latestOnNavigateChapter(idx + 1, null)
+                                    } else if (!isForward && idx > 0) {
+                                        latestOnNavigateChapter(idx - 1, null)
                                     }
                                 }
                             }
                             return true
                         }
+                    })
 
-                        return false
-                    }
-                })
+                    setOnTouchListener { v, event ->
+                        detector.onTouchEvent(event)
 
-                webView.setOnTouchListener { v, event ->
-                    detector.onTouchEvent(event)
+                        val s = latestSettings
+                        val isVertical = s.epubDirection == EpubDirection.VERTICAL
+                        val isTapOnly = s.navAllowedInput == NavAllowedInput.TAP_ONLY
+                        val action = event.actionMasked
 
-                    val isVertical = settings.epubDirection == EpubDirection.VERTICAL
-                    val isTapOnly = settings.navAllowedInput == NavAllowedInput.TAP_ONLY
-
-                    // タップのみモードの場合はスクロールをブロック
-                    if (isTapOnly) {
-                        return@setOnTouchListener event.action == android.view.MotionEvent.ACTION_MOVE
-                    }
-
-                    when (event.action) {
-                        android.view.MotionEvent.ACTION_DOWN -> {
-                            startX = event.x
-                            startY = event.y
-                            isDragging = false
-                            pullDirection = 0
-                            pullAmount = 0f
-                            pullProgress = 0f
-                            startedAtEdgeBack = if (isVertical) {
-                                !v.canScrollHorizontally(1) // rightmost is start of chapter (prev)
-                            } else {
-                                !v.canScrollVertically(-1) // top is start of chapter (prev)
-                            }
-                            startedAtEdgeFwd = if (isVertical) {
-                                !v.canScrollHorizontally(-1) // leftmost is end of chapter (next)
-                            } else {
-                                !v.canScrollVertically(1) // bottom is end of chapter (next)
-                            }
+                        if (isTapOnly) {
+                            if (action == MotionEvent.ACTION_UP) latestOnUserInteraction()
+                            return@setOnTouchListener action == MotionEvent.ACTION_MOVE && event.pointerCount == 1
                         }
-                        android.view.MotionEvent.ACTION_MOVE -> {
-                            val dx = event.x - startX
-                            val dy = event.y - startY
 
-                            // 縦スクロールと横スクロールの誤爆を防ぐため、ドミナント方向を判定
-                            val isCorrectDirection = if (isVertical) {
-                                kotlin.math.abs(dx) > kotlin.math.abs(dy) && kotlin.math.abs(dx) > 15f
-                            } else {
-                                kotlin.math.abs(dy) > kotlin.math.abs(dx) && kotlin.math.abs(dy) > 15f
-                            }
-
-                            if (isCorrectDirection) {
-                                val draggingBack = if (isVertical) dx < 0 else dy > 0
-                                val draggingFwd = if (isVertical) dx > 0 else dy < 0
-
-                                if (draggingBack && startedAtEdgeBack) {
-                                    val rawDist = if (isVertical) dx.coerceAtMost(0f) * -1f else dy.coerceAtLeast(0f)
-                                    pullDirection = 1
-                                    pullAmount = rawDist
-                                    pullProgress = calculateProgress(rawDist)
-                                    isDragging = true
-                                } else if (draggingFwd && startedAtEdgeFwd) {
-                                    val rawDist = if (isVertical) dx.coerceAtLeast(0f) else dy.coerceAtMost(0f) * -1f
-                                    pullDirection = 2
-                                    pullAmount = rawDist
-                                    pullProgress = calculateProgress(rawDist)
-                                    isDragging = true
+                        when (action) {
+                            MotionEvent.ACTION_DOWN -> {
+                                latestOnUserInteraction()
+                                dragState.startX = event.x
+                                dragState.startY = event.y
+                                dragState.isDragging = false
+                                if (pullDirection != 0) pullDirection = 0
+                                if (pullProgress != 0f) pullProgress = 0f
+                                dragState.startedAtEdgeBack = if (isVertical) {
+                                    !v.canScrollHorizontally(1)
                                 } else {
-                                    pullDirection = 0
-                                    pullAmount = 0f
-                                    pullProgress = 0f
-                                    isDragging = false
+                                    !v.canScrollVertically(-1)
                                 }
-                            } else {
-                                pullDirection = 0
-                                pullAmount = 0f
-                                pullProgress = 0f
-                                isDragging = false
-                            }
-                        }
-                        android.view.MotionEvent.ACTION_UP,
-                        android.view.MotionEvent.ACTION_CANCEL -> {
-                            if (isDragging && pullProgress >= 1f) {
-                                when (pullDirection) {
-                                    1 -> { // 前の章へ
-                                        if (currentIndex > 0) onNavigateChapter(currentIndex - 1, null)
-                                    }
-                                    2 -> { // 次の章へ
-                                        if (currentIndex < chaptersCount - 1) onNavigateChapter(currentIndex + 1, null)
-                                    }
+                                dragState.startedAtEdgeFwd = if (isVertical) {
+                                    !v.canScrollHorizontally(-1)
+                                } else {
+                                    !v.canScrollVertically(1)
                                 }
                             }
-                            pullDirection = 0
-                            pullAmount = 0f
-                            pullProgress = 0f
-                            isDragging = false
+                            MotionEvent.ACTION_MOVE -> {
+                                if (!s.enableEdgeGestures || event.pointerCount > 1) return@setOnTouchListener false
+                                val dx = event.x - dragState.startX
+                                val dy = event.y - dragState.startY
+
+                                val isCorrectDirection = if (isVertical) {
+                                    abs(dx) > abs(dy) && abs(dx) > 15f
+                                } else {
+                                    abs(dy) > abs(dx) && abs(dy) > 15f
+                                }
+
+                                val thresholdPx = (s.overscrollThreshold.coerceIn(40f, 300f) * v.resources.displayMetrics.density).coerceAtLeast(100f)
+                                if (isCorrectDirection) {
+                                    val draggingBack = if (isVertical) dx < 0 else dy > 0
+                                    val draggingFwd = if (isVertical) dx > 0 else dy < 0
+
+                                    if (draggingBack && dragState.startedAtEdgeBack) {
+                                        val rawDist = if (isVertical) -dx.coerceAtMost(0f) else dy.coerceAtLeast(0f)
+                                        pullDirection = 1
+                                        pullProgress = calculatePullProgress(rawDist, thresholdPx)
+                                        dragState.isDragging = true
+                                    } else if (draggingFwd && dragState.startedAtEdgeFwd) {
+                                        val rawDist = if (isVertical) dx.coerceAtLeast(0f) else -dy.coerceAtMost(0f)
+                                        pullDirection = 2
+                                        pullProgress = calculatePullProgress(rawDist, thresholdPx)
+                                        dragState.isDragging = true
+                                    } else {
+                                        if (pullDirection != 0) pullDirection = 0
+                                        if (pullProgress != 0f) pullProgress = 0f
+                                        dragState.isDragging = false
+                                    }
+                                } else {
+                                    if (pullDirection != 0) pullDirection = 0
+                                    if (pullProgress != 0f) pullProgress = 0f
+                                    dragState.isDragging = false
+                                }
+                            }
+                            MotionEvent.ACTION_UP -> {
+                                latestOnUserInteraction()
+                                if (dragState.isDragging && pullProgress >= 1f) {
+                                    val idx = latestCurrentIndex
+                                    val total = latestChaptersCount
+                                    when (pullDirection) {
+                                        1 -> if (idx > 0) latestOnNavigateChapter(idx - 1, null)
+                                        2 -> if (idx < total - 1) latestOnNavigateChapter(idx + 1, null)
+                                    }
+                                }
+                                if (pullDirection != 0) pullDirection = 0
+                                if (pullProgress != 0f) pullProgress = 0f
+                                dragState.isDragging = false
+                            }
+                            MotionEvent.ACTION_CANCEL -> {
+                                if (pullDirection != 0) pullDirection = 0
+                                if (pullProgress != 0f) pullProgress = 0f
+                                dragState.isDragging = false
+                            }
                         }
+                        false
                     }
-                    false
                 }
             },
+            update = { },
             onRelease = { webView ->
+                handler.removeCallbacksAndMessages(null)
+                webView.stopLoading()
+                webView.onPause()
+                webView.webViewClient = WebViewClient()
+                webView.setOnTouchListener(null)
+                webView.setOnScrollChangeListener(null)
+                webView.loadUrl("about:blank")
+                webView.removeAllViews()
                 webView.destroy()
                 webViewInstance = null
             },
@@ -1140,7 +1288,7 @@ fun EpubContentView(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(android.graphics.Color.parseColor(bgColor))),
+                    .background(spinnerBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -1149,15 +1297,16 @@ fun EpubContentView(
             }
         }
 
-
-
-        // 自動スクロールカウントダウンオーバーレイ
         if (autoScrollCountdown > 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(enabled = false) {}, // ブロックタッチ
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1169,7 +1318,6 @@ fun EpubContentView(
             }
         }
 
-        // 自動スクロール速度調整用フローティングコントロール
         if (settings.enableAutoScroll && autoScrollCountdown == 0) {
             Box(
                 modifier = Modifier
@@ -1179,7 +1327,7 @@ fun EpubContentView(
             ) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.75f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
                 ) {
                     Row(
@@ -1189,49 +1337,69 @@ fun EpubContentView(
                     ) {
                         IconButton(
                             onClick = {
+                                onUserInteraction()
                                 if (settings.autoScrollSpeed > 1) {
-                                    onSettingsChanged(settings.copy(autoScrollSpeed = settings.autoScrollSpeed - 1))
+                                    onSettingsChanged { it.copy(autoScrollSpeed = it.autoScrollSpeed - 1) }
                                 }
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Remove, contentDescription = "速度減速", tint = Color.White)
+                            Icon(imageVector = Icons.Default.Remove, contentDescription = "速度を下げる", tint = Color.White)
                         }
 
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(horizontal = 8.dp)
                         ) {
-                            Text(
-                                text = "速度: ${settings.autoScrollSpeed}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            IconButton(
-                                onClick = { onSettingsChanged(settings.copy(enableAutoScroll = false)) },
-                                modifier = Modifier.size(24.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(imageVector = Icons.Default.Pause, contentDescription = "スクロール一時停止", tint = Color.White, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Speed,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "${settings.autoScrollSpeed}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    onUserInteraction()
+                                    onSettingsChanged { it.copy(enableAutoScroll = false) }
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Pause,
+                                    contentDescription = "自動スクロール停止",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
 
                         IconButton(
                             onClick = {
+                                onUserInteraction()
                                 if (settings.autoScrollSpeed < 20) {
-                                    onSettingsChanged(settings.copy(autoScrollSpeed = settings.autoScrollSpeed + 1))
+                                    onSettingsChanged { it.copy(autoScrollSpeed = it.autoScrollSpeed + 1) }
                                 }
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = "速度加速", tint = Color.White)
+                            Icon(imageVector = Icons.Default.Add, contentDescription = "速度を上げる", tint = Color.White)
                         }
                     }
                 }
             }
         }
 
-        // オーバースクロール・章遷移インジケーター
         if (pullDirection != 0) {
             val isVertical = settings.epubDirection == EpubDirection.VERTICAL
             val alignment = when {
@@ -1254,6 +1422,12 @@ fun EpubContentView(
             }
         }
     }
+}
+
+private fun calculatePullProgress(dragDistance: Float, thresholdPx: Float): Float {
+    if (dragDistance <= 0f) return 0f
+    val ratio = dragDistance / thresholdPx
+    return ln(1.0 + ratio * 1.71828).toFloat().coerceIn(0f, 1f)
 }
 
 @Composable
@@ -1287,60 +1461,53 @@ fun OverscrollChapterIndicator(
         modifier = Modifier.padding(padding),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = Color.Black.copy(alpha = bgAlpha),
-            modifier = Modifier.size(72.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .graphicsLayer { alpha = bgAlpha }
+                .background(Color.Black)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                // 円弧プログレス
-                androidx.compose.foundation.Canvas(modifier = Modifier.size(64.dp)) {
-                    val strokeWidth = with(density) { 3.dp.toPx() }
-                    val sweepAngle = progress * 360f
-
-                    drawArc(
-                        color = if (isComplete) Color(0xFFE4E4E7) else Color(0xFF888888),
-                        startAngle = -90f,
-                        sweepAngle = sweepAngle,
-                        useCenter = false,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = strokeWidth,
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round
-                        )
-                    )
-                    // 背景トラック
-                    drawArc(
-                        color = Color.White.copy(alpha = 0.15f),
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = strokeWidth
-                        )
-                    )
-                }
-
-                // 矢印アイコン（完了で180°回転）
-                val arrowIcon = if (isVertical) {
-                    if (isForward) Icons.Default.KeyboardArrowLeft else Icons.Default.KeyboardArrowRight
-                } else {
-                    if (isForward) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp
-                }
-                Icon(
-                    imageVector = arrowIcon,
-                    contentDescription = label,
-                    tint = (if (isComplete) Color(0xFFE4E4E7) else Color(0xFFAAAAAA)).copy(alpha = progress.coerceIn(0f, 1f)),
-                    modifier = Modifier
-                        .size(28.dp)
-                        .rotate(arrowRotation)
+            Canvas(modifier = Modifier.size(64.dp)) {
+                val strokeWidth = with(density) { 3.dp.toPx() }
+                drawArc(
+                    color = if (isComplete) Color(0xFFE4E4E7) else Color(0xFF888888),
+                    startAngle = -90f,
+                    sweepAngle = progress * 360f,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Color.White.copy(alpha = 0.15f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth)
                 )
             }
+
+            val arrowIcon = if (isVertical) {
+                if (isForward) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight
+            } else {
+                if (isForward) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp
+            }
+            Icon(
+                imageVector = arrowIcon,
+                contentDescription = label,
+                tint = if (isComplete) Color(0xFFE4E4E7) else Color(0xFFAAAAAA),
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer {
+                        rotationZ = arrowRotation
+                        alpha = progress.coerceIn(0f, 1f)
+                    }
+            )
         }
 
-        // ラベル
         Text(
             text = label,
-            color = Color.White.copy(alpha = bgAlpha),
+            color = Color.White,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
@@ -1358,11 +1525,10 @@ fun OverscrollChapterIndicator(
                         if (isForward) PaddingValues(top = 80.dp) else PaddingValues(bottom = 80.dp)
                     }
                 )
+                .graphicsLayer { alpha = bgAlpha }
         )
     }
 }
-
-
 
 @Composable
 fun TopQuickMenu(
@@ -1383,10 +1549,15 @@ fun TopQuickMenu(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .fillMaxWidth()
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
-                Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "戻る", tint = Color(0xFFE4E4E7), modifier = Modifier.size(18.dp))
+            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "戻る",
+                    tint = Color(0xFFE4E4E7),
+                    modifier = Modifier.size(18.dp)
+                )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = title,
                 fontWeight = FontWeight.Bold,
@@ -1400,62 +1571,85 @@ fun TopQuickMenu(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BottomQuickMenu(
     settings: AppSettings,
     currentBook: Book,
     epubChapters: List<EpubChapter>?,
-    onSettingsChanged: (AppSettings) -> Unit,
+    onSettingsChanged: ((AppSettings) -> AppSettings) -> Unit,
     onChapterSelected: (Int, Float?) -> Unit,
     onOpenToc: () -> Unit,
     onOpenSettings: () -> Unit,
     onRsvpClick: () -> Unit,
     onBrightnessClick: () -> Unit,
+    onAddBookmark: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hasChapters = !epubChapters.isNullOrEmpty()
 
-    val activeTiles = remember(settings.quickMenuTiles) {
-        try {
-            val json = org.json.JSONArray(settings.quickMenuTiles)
+    val visibleTiles = remember(settings.quickMenuTiles, currentBook.formatType, hasChapters) {
+        val parsed = try {
+            val json = JSONArray(settings.quickMenuTiles)
             (0 until json.length()).mapNotNull { i ->
-                try { QuickMenuTile.valueOf(json.getString(i)) } catch (_: Exception) { null }
+                runCatching { QuickMenuTile.valueOf(json.getString(i)) }.getOrNull()
             }
         } catch (_: Exception) {
             listOf(QuickMenuTile.SETTINGS, QuickMenuTile.TOC, QuickMenuTile.AUTO_SCROLL, QuickMenuTile.RSVP)
         }
+        parsed.filter { tile ->
+            when {
+                tile == QuickMenuTile.TOC -> currentBook.formatType == BookFormat.EPUB && hasChapters
+                tile in EPUB_ONLY_TILES -> currentBook.formatType == BookFormat.EPUB
+                else -> true
+            }
+        }
     }
 
-    // Dynamically calculate columns based on row count
-    val cols = remember(activeTiles.size, settings.quickMenuRows) {
-        val calculated = Math.ceil(activeTiles.size.toDouble() / settings.quickMenuRows.toDouble()).toInt()
-        calculated.coerceIn(1, 6)
+    val cols = remember(visibleTiles.size, settings.quickMenuRows) {
+        val rows = settings.quickMenuRows.coerceAtLeast(1)
+        ceil(visibleTiles.size.toDouble() / rows.toDouble()).toInt().coerceIn(1, 6)
+    }
+    val tileRows = remember(visibleTiles, cols) {
+        visibleTiles.chunked(cols)
     }
 
-    // ── Media Session Sync State & Polling ──
-    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-    val mediaSessionManager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-    val componentName = android.content.ComponentName(context, cc.namekuji.tumugi.service.TumugiMediaListenerService::class.java)
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val mediaSessionManager = remember(context) { context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager }
+    val componentName = remember(context) { ComponentName(context, TumugiMediaListenerService::class.java) }
 
-    var hasNotificationAccess by remember {
-        mutableStateOf(
-            android.provider.Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")?.contains(context.packageName) == true
-        )
+    fun checkNotificationAccess(): Boolean {
+        return Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            ?.contains(context.packageName) == true
+    }
+
+    var hasNotificationAccess by remember { mutableStateOf(checkNotificationAccess()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationAccess = checkNotificationAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     var trackTitle by remember { mutableStateOf<String?>(null) }
     var trackArtist by remember { mutableStateOf<String?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
-    var trackDuration by remember { mutableStateOf(0L) }
-    var trackPosition by remember { mutableStateOf(0L) }
+    var trackDuration by remember { mutableLongStateOf(0L) }
+    var trackPosition by remember { mutableLongStateOf(0L) }
     var isShuffleOn by remember { mutableStateOf(false) }
     var isRepeatOn by remember { mutableStateOf(false) }
     var albumArtBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var activeController by remember { mutableStateOf<MediaController?>(null) }
 
-    LaunchedEffect(hasNotificationAccess) {
-        if (hasNotificationAccess && mediaSessionManager != null) {
+    LaunchedEffect(hasNotificationAccess, settings.enableMusicControls) {
+        if (settings.enableMusicControls && hasNotificationAccess && mediaSessionManager != null) {
             while (true) {
                 try {
                     val controllers = mediaSessionManager.getActiveSessions(componentName)
@@ -1473,19 +1667,15 @@ fun BottomQuickMenu(
                         isPlaying = state?.state == PlaybackState.STATE_PLAYING
                         trackPosition = state?.position ?: 0L
 
-                        isShuffleOn = try {
+                        isShuffleOn = runCatching {
                             val getShuffle = c::class.java.getMethod("getShuffleMode")
                             (getShuffle.invoke(c) as? Int ?: 0) != 0
-                        } catch (_: Exception) {
-                            false
-                        }
+                        }.getOrDefault(false)
 
-                        isRepeatOn = try {
+                        isRepeatOn = runCatching {
                             val getRepeat = c::class.java.getMethod("getRepeatMode")
                             (getRepeat.invoke(c) as? Int ?: 0) != 0
-                        } catch (_: Exception) {
-                            false
-                        }
+                        }.getOrDefault(false)
 
                         albumArtBitmap = c.metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                             ?: c.metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -1500,19 +1690,22 @@ fun BottomQuickMenu(
                         isRepeatOn = false
                         albumArtBitmap = null
                     }
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                } catch (_: SecurityException) {
+                    hasNotificationAccess = false
+                } catch (_: Exception) {
                 }
-                kotlinx.coroutines.delay(1000)
+                delay(1000L)
             }
         }
     }
+
+    val albumArtImageBitmap = remember(albumArtBitmap) { albumArtBitmap?.asImageBitmap() }
 
     fun formatTime(ms: Long): String {
         if (ms <= 0L) return "00:00"
         val seconds = (ms / 1000) % 60
         val minutes = (ms / (1000 * 60)) % 60
-        return String.format("%02d:%02d", minutes, seconds)
+        return String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
 
     Box(
@@ -1528,38 +1721,24 @@ fun BottomQuickMenu(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Progress Row: Chapter / Page Counter
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val current = currentBook.currentChapterIndex
-                val total = currentBook.totalChapters
-                val activeChapterName = epubChapters?.getOrNull(current)?.title ?: "第 ${current + 1} 話"
-                Text(
-                    text = activeChapterName,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(0.7f)
-                )
-                Text(
-                    text = "${current + 1} / ${total} 話",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(0.3f),
-                    textAlign = TextAlign.End
-                )
-            }
-
-            // Progress Track
-            val total = currentBook.totalChapters
             val current = currentBook.currentChapterIndex
-            val progressFraction = if (total > 0) current.toFloat() / total.toFloat() else 0f
+            val total = currentBook.totalChapters
+            val activeChapterName = if (currentBook.formatType == BookFormat.CBZ) {
+                "${current + 1} ページ"
+            } else {
+                epubChapters?.getOrNull(current)?.title ?: "第 ${current + 1} 話"
+            }
+            Text(
+                text = activeChapterName,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.75f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            val progressFraction = if (total > 0) ((current + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(
                 progress = { progressFraction },
                 modifier = Modifier
@@ -1567,29 +1746,30 @@ fun BottomQuickMenu(
                     .height(3.dp)
                     .clip(MaterialTheme.shapes.extraSmall),
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outline
+                trackColor = Color.White.copy(alpha = 0.15f)
             )
 
-            // Spacer/Divider
             HorizontalDivider(color = Color(0xFF27272A).copy(alpha = 0.5f), thickness = 1.dp)
 
-            // Chapter Navigator Row
-            val isVertical = settings.epubDirection == EpubDirection.VERTICAL
+            val isReverseDirection = if (currentBook.formatType == BookFormat.CBZ) {
+                settings.cbzDirection == CbzDirection.RTL
+            } else {
+                settings.epubDirection == EpubDirection.VERTICAL
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left navigation button
                 val leftClick = {
-                    if (isVertical) {
+                    if (isReverseDirection) {
                         if (current < total - 1) onChapterSelected(current + 1, null)
                     } else {
                         if (current > 0) onChapterSelected(current - 1, null)
                     }
                 }
-                val leftEnabled = if (isVertical) current < total - 1 else current > 0
-                val leftDesc = if (isVertical) "次話へ" else "前話へ"
+                val leftEnabled = if (isReverseDirection) current < total - 1 else current > 0
+                val leftDesc = if (isReverseDirection) "次話へ" else "前話へ"
 
                 IconButton(
                     onClick = leftClick,
@@ -1597,31 +1777,30 @@ fun BottomQuickMenu(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.KeyboardArrowLeft,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = leftDesc,
                         tint = if (leftEnabled) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
 
-                // Center Chapter Indicator (TOC & Settings buttons removed)
+                val unitLabel = if (currentBook.formatType == BookFormat.CBZ) "ページ" else "話"
                 Text(
-                    text = "第 ${current + 1} 話 / 全 ${total} 話",
+                    text = if (total > 0) "${current + 1} / $total $unitLabel" else "-",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
 
-                // Right navigation button
                 val rightClick = {
-                    if (isVertical) {
+                    if (isReverseDirection) {
                         if (current > 0) onChapterSelected(current - 1, null)
                     } else {
                         if (current < total - 1) onChapterSelected(current + 1, null)
                     }
                 }
-                val rightEnabled = if (isVertical) current > 0 else current < total - 1
-                val rightDesc = if (isVertical) "前話へ" else "次話へ"
+                val rightEnabled = if (isReverseDirection) current > 0 else current < total - 1
+                val rightDesc = if (isReverseDirection) "前話へ" else "次話へ"
 
                 IconButton(
                     onClick = rightClick,
@@ -1629,7 +1808,7 @@ fun BottomQuickMenu(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.KeyboardArrowRight,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = rightDesc,
                         tint = if (rightEnabled) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier.size(20.dp)
@@ -1637,11 +1816,10 @@ fun BottomQuickMenu(
                 }
             }
 
-            // Dynamic tiles if configured
-            if (activeTiles.isNotEmpty()) {
+            if (tileRows.isNotEmpty()) {
                 HorizontalDivider(color = Color(0xFF27272A).copy(alpha = 0.5f), thickness = 1.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    activeTiles.chunked(cols).forEach { rowTiles ->
+                    tileRows.forEach { rowTiles ->
                         Row(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             modifier = Modifier.fillMaxWidth()
@@ -1651,12 +1829,12 @@ fun BottomQuickMenu(
                                     tile = tile,
                                     settings = settings,
                                     currentBook = currentBook,
-                                    hasChapters = !epubChapters.isNullOrEmpty(),
                                     onSettingsChanged = onSettingsChanged,
                                     onOpenSettings = onOpenSettings,
                                     onOpenToc = onOpenToc,
                                     onRsvpClick = onRsvpClick,
                                     onBrightnessClick = onBrightnessClick,
+                                    onAddBookmark = onAddBookmark,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1668,266 +1846,239 @@ fun BottomQuickMenu(
                 }
             }
 
-            // Music controls (upgraded with metadata and session sync)
             if (settings.enableMusicControls) {
                 HorizontalDivider(color = Color(0xFF27272A).copy(alpha = 0.5f), thickness = 1.dp)
 
                 if (!hasNotificationAccess) {
-                    // Prompt to grant notification access
-                    Row(
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("通知アクセスを許可", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "Enable Media Sync (requires access)",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton(
-                            onClick = {
-                                try {
-                                    context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
-                                    hasNotificationAccess = true
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(24.dp)
-                        ) {
-                            Text("Grant", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                // Media display column
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    // Track Info Row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        // Cover art box
-                        if (albumArtBitmap != null) {
-                            Image(
-                                bitmap = albumArtBitmap!!.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.DarkGray)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.White.copy(alpha = 0.05f))
-                                    .border(BorderStroke(1.dp, Color(0xFF27272A)), RoundedCornerShape(4.dp)),
-                                contentAlignment = Alignment.Center
+                        if (trackTitle != null || trackDuration > 0L) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.4f),
-                                    modifier = Modifier.size(16.dp)
+                                if (albumArtImageBitmap != null) {
+                                    Image(
+                                        bitmap = albumArtImageBitmap,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color.DarkGray)
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color.White.copy(alpha = 0.05f))
+                                            .border(BorderStroke(1.dp, Color(0xFF27272A)), RoundedCornerShape(4.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.4f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    trackTitle?.let { title ->
+                                        Text(
+                                            text = title,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    trackArtist?.takeIf { it.isNotBlank() }?.let { artist ->
+                                        Text(
+                                            text = artist,
+                                            fontSize = 9.sp,
+                                            color = Color.White.copy(alpha = 0.6f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (trackDuration > 0L) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${formatTime(trackPosition)} / ${formatTime(trackDuration)}",
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color.White.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+
+                            if (trackDuration > 0L) {
+                                val fraction = (trackPosition.toFloat() / trackDuration.toFloat()).coerceIn(0f, 1f)
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .clip(RoundedCornerShape(1.dp)),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = Color.White.copy(alpha = 0.1f)
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        // Text Title/Artist
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = trackTitle ?: "No Music Playing",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = trackArtist ?: "Inactive",
-                                fontSize = 9.sp,
-                                color = Color.White.copy(alpha = 0.6f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        // Timestamps
-                        Text(
-                            text = "${formatTime(trackPosition)} / ${formatTime(trackDuration)}",
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color.White.copy(alpha = 0.6f)
-                        )
-                    }
-
-                    // Progress slider
-                    if (trackDuration > 0L) {
-                        val fraction = (trackPosition.toFloat() / trackDuration.toFloat()).coerceIn(0f, 1f)
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.White.copy(alpha = 0.1f)
-                        )
-                    }
-
-                    // Media Action Buttons
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        // Shuffle Mode Toggle
-                        IconButton(
-                            onClick = {
-                                activeController?.let { c ->
-                                    val target = if (isShuffleOn) 0 else 1
-                                    try {
-                                        val method = c.transportControls::class.java.getMethod("setShuffleMode", Int::class.javaPrimitiveType)
-                                        method.invoke(c.transportControls, target)
-                                        isShuffleOn = !isShuffleOn
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    activeController?.let { c ->
+                                        val target = if (isShuffleOn) 0 else 1
+                                        runCatching {
+                                            val method = c.transportControls::class.java.getMethod("setShuffleMode", Int::class.javaPrimitiveType)
+                                            method.invoke(c.transportControls, target)
+                                            isShuffleOn = !isShuffleOn
+                                        }
                                     }
-                                }
-                            },
-                            enabled = activeController != null,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shuffle,
-                                contentDescription = "シャッフル",
-                                tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = if (activeController != null) 0.5f else 0.15f),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                                },
+                                enabled = activeController != null,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shuffle,
+                                    contentDescription = "シャッフル",
+                                    tint = if (isShuffleOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = if (activeController != null) 0.6f else 0.2f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
 
-                        // Prev
-                        IconButton(
-                            onClick = {
-                                activeController?.transportControls?.skipToPrevious() ?: run {
-                                    audioManager?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
-                                    audioManager?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
-                                }
-                            },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = "前曲",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        // Play / Pause Toggle
-                        IconButton(
-                            onClick = {
-                                activeController?.let { c ->
-                                    if (isPlaying) c.transportControls.pause() else c.transportControls.play()
-                                } ?: run {
-                                    audioManager?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-                                    audioManager?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-                                }
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = "再生切替",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Next
-                        IconButton(
-                            onClick = {
-                                activeController?.transportControls?.skipToNext() ?: run {
-                                    audioManager?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
-                                    audioManager?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
-                                }
-                            },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipNext,
-                                contentDescription = "次曲",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        // Repeat Mode Toggle
-                        IconButton(
-                            onClick = {
-                                activeController?.let { c ->
-                                    val target = if (isRepeatOn) 0 else 2
-                                    try {
-                                        val method = c.transportControls::class.java.getMethod("setRepeatMode", Int::class.javaPrimitiveType)
-                                        method.invoke(c.transportControls, target)
-                                        isRepeatOn = !isRepeatOn
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
+                            IconButton(
+                                onClick = {
+                                    activeController?.transportControls?.skipToPrevious() ?: run {
+                                        audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                                        audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS))
                                     }
-                                }
-                            },
-                            enabled = activeController != null,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Repeat,
-                                contentDescription = "リピート",
-                                tint = if (isRepeatOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = if (activeController != null) 0.5f else 0.15f),
-                                modifier = Modifier.size(14.dp)
-                            )
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipPrevious,
+                                    contentDescription = "前曲",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    activeController?.let { c ->
+                                        if (isPlaying) c.transportControls.pause() else c.transportControls.play()
+                                    } ?: run {
+                                        audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                                        audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "一時停止" else "再生",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    activeController?.transportControls?.skipToNext() ?: run {
+                                        audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT))
+                                        audioManager?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_NEXT))
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipNext,
+                                    contentDescription = "次曲",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    activeController?.let { c ->
+                                        val target = if (isRepeatOn) 0 else 2
+                                        runCatching {
+                                            val method = c.transportControls::class.java.getMethod("setRepeatMode", Int::class.javaPrimitiveType)
+                                            method.invoke(c.transportControls, target)
+                                            isRepeatOn = !isRepeatOn
+                                        }
+                                    }
+                                },
+                                enabled = activeController != null,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Repeat,
+                                    contentDescription = "リピート",
+                                    tint = if (isRepeatOn) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = if (activeController != null) 0.6f else 0.2f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
-}// ─────────────────────────────────────
-// クイックメニュータイル定義
-// ─────────────────────────────────────
-enum class QuickMenuTile(val label: String, val iconDefault: androidx.compose.ui.graphics.vector.ImageVector) {
-    SETTINGS("設定", Icons.Default.Settings),
-    TOC("目次", Icons.Default.List),
-    AUTO_SCROLL("自動スクロール", Icons.Default.PlayArrow),
-    RSVP("RSVP速読", Icons.Default.FastForward),
-    NIGHT_MODE("夜間モード", Icons.Default.Star),
-    BOOKMARK("しおり", Icons.Default.Bookmark),
-    THEME_TOGGLE("テーマ切替", Icons.Default.Refresh),
-    FONT_SIZE_UP("文字拡大", Icons.Default.Add),
-    FONT_SIZE_DOWN("文字縮小", Icons.Default.Remove),
-    FULLSCREEN("フルスクリーン", Icons.Default.Fullscreen),
-    ROTATION_LOCK("回転ロック", Icons.Default.ScreenRotation),
-    BRIGHTNESS("輝度調整", Icons.Default.WbSunny),
-    NAV_MODE("ナビモード", Icons.Default.SwapHoriz),
-    KEEP_SCREEN_ON("スリープ防止", Icons.Default.Visibility),
-    VOLUME_KEY_NAV("音量キーページ送り", Icons.Default.VolumeUp);
+}
 
-    companion object {
-        val allTiles = entries.toList()
-    }
+enum class QuickMenuTile {
+    SETTINGS,
+    TOC,
+    AUTO_SCROLL,
+    RSVP,
+    NIGHT_MODE,
+    BOOKMARK,
+    THEME_TOGGLE,
+    FONT_SIZE_UP,
+    FONT_SIZE_DOWN,
+    FULLSCREEN,
+    ROTATION_LOCK,
+    BRIGHTNESS,
+    NAV_MODE,
+    KEEP_SCREEN_ON,
+    VOLUME_KEY_NAV
 }
 
 @Composable
@@ -1935,132 +2086,136 @@ fun QuickMenuTileView(
     tile: QuickMenuTile,
     settings: AppSettings,
     currentBook: Book,
-    hasChapters: Boolean,
-    onSettingsChanged: (AppSettings) -> Unit,
+    onSettingsChanged: ((AppSettings) -> AppSettings) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenToc: () -> Unit,
     onRsvpClick: () -> Unit,
     onBrightnessClick: () -> Unit,
+    onAddBookmark: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // タイルの現在のラベルとアイコン、有効状態を決定
+    val isEpub = currentBook.formatType == BookFormat.EPUB
+    val isDarkBg = settings.themeMode == ThemeMode.DARK ||
+        settings.themeMode == ThemeMode.BLACK ||
+        settings.epubBackgroundColor.uppercase() in DARK_BG_HEXES
+
     val (icon, label, isActive) = when (tile) {
         QuickMenuTile.SETTINGS -> Triple(Icons.Default.Settings, "設定", false)
-        QuickMenuTile.TOC -> Triple(Icons.Default.List, "目次", false)
+        QuickMenuTile.TOC -> Triple(Icons.AutoMirrored.Filled.List, "目次", false)
         QuickMenuTile.AUTO_SCROLL -> Triple(
             if (settings.enableAutoScroll) Icons.Default.Pause else Icons.Default.PlayArrow,
-            if (settings.enableAutoScroll) "停止" else "自動スクロール",
+            "自動スクロール",
             settings.enableAutoScroll
         )
         QuickMenuTile.RSVP -> Triple(Icons.Default.FastForward, "RSVP速読", false)
         QuickMenuTile.NIGHT_MODE -> {
-            val isEpub = currentBook.formatType == BookFormat.EPUB
             val currentNightMode = if (isEpub) settings.epubEnableNightEyeStrainMode else settings.cbzEnableNightEyeStrainMode
-            Triple(
-                Icons.Default.Star,
-                if (currentNightMode) "通常モード" else "夜間モード",
-                currentNightMode
-            )
+            Triple(Icons.Default.Bedtime, "夜間モード", currentNightMode)
         }
-        QuickMenuTile.BOOKMARK -> Triple(Icons.Default.Bookmark, "しおり", false)
-        QuickMenuTile.THEME_TOGGLE -> {
-            val isDark = settings.themeMode == ThemeMode.DARK || settings.epubBackgroundColor.uppercase() in listOf("#121212", "#1A2332")
-            Triple(Icons.Default.Refresh, if (isDark) "ライト" else "ダーク", isDark)
-        }
+        QuickMenuTile.BOOKMARK -> Triple(Icons.Default.BookmarkAdd, "しおり", false)
+        QuickMenuTile.THEME_TOGGLE -> Triple(
+            if (isDarkBg) Icons.Default.LightMode else Icons.Default.DarkMode,
+            if (isDarkBg) "ライト" else "ダーク",
+            isDarkBg
+        )
         QuickMenuTile.FONT_SIZE_UP -> Triple(Icons.Default.Add, "文字拡大", false)
         QuickMenuTile.FONT_SIZE_DOWN -> Triple(Icons.Default.Remove, "文字縮小", false)
         QuickMenuTile.FULLSCREEN -> Triple(
-            Icons.Default.Fullscreen,
-            if (settings.enableFullscreen) "全画面解除" else "フルスクリーン",
+            if (settings.enableFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+            "全画面",
             settings.enableFullscreen
         )
         QuickMenuTile.ROTATION_LOCK -> Triple(
             Icons.Default.ScreenRotation,
-            when (settings.screenRotationLock) { 1 -> "縦固定"; 2 -> "横固定"; else -> "回転自動" },
+            when (settings.screenRotationLock) {
+                1 -> "縦固定"
+                2 -> "横固定"
+                else -> "回転自動"
+            },
             settings.screenRotationLock != 0
         )
-        QuickMenuTile.BRIGHTNESS -> Triple(Icons.Default.WbSunny, "輝度調整", false)
+        QuickMenuTile.BRIGHTNESS -> Triple(Icons.Default.WbSunny, "明るさ", settings.brightnessValue >= 0f)
         QuickMenuTile.NAV_MODE -> Triple(
             Icons.Default.SwapHoriz,
-            when (settings.navAllowedInput) { NavAllowedInput.TAP_ONLY -> "タップのみ"; NavAllowedInput.SCROLL_ONLY -> "スクロール"; else -> "両方" },
+            when (settings.navAllowedInput) {
+                NavAllowedInput.TAP_ONLY -> "タップのみ"
+                NavAllowedInput.SCROLL_ONLY -> "スクロール"
+                NavAllowedInput.BOTH -> "タップ・スクロール"
+            },
             false
         )
         QuickMenuTile.KEEP_SCREEN_ON -> Triple(
-            Icons.Default.Visibility,
-            if (settings.keepScreenOn) "スリープON" else "スリープ防止",
+            if (settings.keepScreenOn) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+            "画面常時点灯",
             settings.keepScreenOn
         )
         QuickMenuTile.VOLUME_KEY_NAV -> Triple(
-            Icons.Default.VolumeUp,
-            if (settings.enableVolumeKeyNav) "音量ナビON" else "音量ナビ",
+            Icons.AutoMirrored.Filled.VolumeUp,
+            "音量ページ送り",
             settings.enableVolumeKeyNav
         )
     }
 
-    // 非表示条件：TOCはEPUBかつチャプターがある場合のみ表示
-    if (tile == QuickMenuTile.TOC && (currentBook.formatType != BookFormat.EPUB || !hasChapters)) return
-    // EPUB専用タイルの非表示条件
-    if (tile in listOf(QuickMenuTile.AUTO_SCROLL, QuickMenuTile.RSVP) && currentBook.formatType != BookFormat.EPUB) return
-
+    val activeTint = MaterialTheme.colorScheme.primary
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = rememberRipple(bounded = false, radius = 32.dp),
-                onClick = {
-                    when (tile) {
-                        QuickMenuTile.SETTINGS -> onOpenSettings()
-                        QuickMenuTile.TOC -> onOpenToc()
-                        QuickMenuTile.AUTO_SCROLL -> onSettingsChanged(settings.copy(enableAutoScroll = !settings.enableAutoScroll))
-                        QuickMenuTile.RSVP -> onRsvpClick()
-                        QuickMenuTile.NIGHT_MODE -> {
-                            val isEpub = currentBook.formatType == BookFormat.EPUB
-                            if (isEpub) {
-                                onSettingsChanged(settings.copy(epubEnableNightEyeStrainMode = !settings.epubEnableNightEyeStrainMode))
-                            } else {
-                                onSettingsChanged(settings.copy(cbzEnableNightEyeStrainMode = !settings.cbzEnableNightEyeStrainMode))
-                            }
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                when (tile) {
+                    QuickMenuTile.SETTINGS -> onOpenSettings()
+                    QuickMenuTile.TOC -> onOpenToc()
+                    QuickMenuTile.AUTO_SCROLL -> onSettingsChanged { it.copy(enableAutoScroll = !it.enableAutoScroll) }
+                    QuickMenuTile.RSVP -> onRsvpClick()
+                    QuickMenuTile.NIGHT_MODE -> {
+                        if (isEpub) {
+                            onSettingsChanged { it.copy(epubEnableNightEyeStrainMode = !it.epubEnableNightEyeStrainMode) }
+                        } else {
+                            onSettingsChanged { it.copy(cbzEnableNightEyeStrainMode = !it.cbzEnableNightEyeStrainMode) }
                         }
-                        QuickMenuTile.BOOKMARK -> { /* しおり追加は ViewModel 経由 */ }
-                        QuickMenuTile.THEME_TOGGLE -> {
-                            val isDk = settings.themeMode == ThemeMode.DARK || settings.epubBackgroundColor.uppercase() in listOf("#121212", "#1A2332")
-                            val nextTheme = if (isDk) ThemeMode.LIGHT else ThemeMode.DARK
-                            val nextBg = if (nextTheme == ThemeMode.DARK) "#121212" else "#FFFFFF"
-                            val nextTxt = if (nextTheme == ThemeMode.DARK) "#ECEFF1" else "#212121"
-                            onSettingsChanged(settings.copy(themeMode = nextTheme, epubBackgroundColor = nextBg, epubTextColor = nextTxt))
+                    }
+                    QuickMenuTile.BOOKMARK -> onAddBookmark()
+                    QuickMenuTile.THEME_TOGGLE -> {
+                        val nextDark = !isDarkBg
+                        val nextTheme = if (nextDark) ThemeMode.DARK else ThemeMode.LIGHT
+                        val nextBg = if (nextDark) "#121212" else "#FFFFFF"
+                        val nextTxt = if (nextDark) "#ECEFF1" else "#212121"
+                        onSettingsChanged {
+                            it.copy(themeMode = nextTheme, epubBackgroundColor = nextBg, epubTextColor = nextTxt)
                         }
-                        QuickMenuTile.FONT_SIZE_UP -> onSettingsChanged(settings.copy(epubFontSize = (settings.epubFontSize + 2).coerceAtMost(48)))
-                        QuickMenuTile.FONT_SIZE_DOWN -> onSettingsChanged(settings.copy(epubFontSize = (settings.epubFontSize - 2).coerceAtLeast(8)))
-                        QuickMenuTile.FULLSCREEN -> onSettingsChanged(settings.copy(enableFullscreen = !settings.enableFullscreen))
-                        QuickMenuTile.ROTATION_LOCK -> onSettingsChanged(settings.copy(screenRotationLock = (settings.screenRotationLock + 1) % 3))
-                        QuickMenuTile.BRIGHTNESS -> onBrightnessClick()
-                        QuickMenuTile.NAV_MODE -> {
-                            val next = when (settings.navAllowedInput) {
+                    }
+                    QuickMenuTile.FONT_SIZE_UP -> onSettingsChanged { it.copy(epubFontSize = (it.epubFontSize + 2).coerceAtMost(48)) }
+                    QuickMenuTile.FONT_SIZE_DOWN -> onSettingsChanged { it.copy(epubFontSize = (it.epubFontSize - 2).coerceAtLeast(8)) }
+                    QuickMenuTile.FULLSCREEN -> onSettingsChanged { it.copy(enableFullscreen = !it.enableFullscreen) }
+                    QuickMenuTile.ROTATION_LOCK -> onSettingsChanged { it.copy(screenRotationLock = (it.screenRotationLock + 1) % 3) }
+                    QuickMenuTile.BRIGHTNESS -> onBrightnessClick()
+                    QuickMenuTile.NAV_MODE -> {
+                        onSettingsChanged { cur ->
+                            val next = when (cur.navAllowedInput) {
                                 NavAllowedInput.BOTH -> NavAllowedInput.TAP_ONLY
                                 NavAllowedInput.TAP_ONLY -> NavAllowedInput.SCROLL_ONLY
                                 NavAllowedInput.SCROLL_ONLY -> NavAllowedInput.BOTH
                             }
-                            onSettingsChanged(settings.copy(navAllowedInput = next))
+                            cur.copy(navAllowedInput = next)
                         }
-                        QuickMenuTile.KEEP_SCREEN_ON -> onSettingsChanged(settings.copy(keepScreenOn = !settings.keepScreenOn))
-                        QuickMenuTile.VOLUME_KEY_NAV -> onSettingsChanged(settings.copy(enableVolumeKeyNav = !settings.enableVolumeKeyNav))
                     }
+                    QuickMenuTile.KEEP_SCREEN_ON -> onSettingsChanged { it.copy(keepScreenOn = !it.keepScreenOn) }
+                    QuickMenuTile.VOLUME_KEY_NAV -> onSettingsChanged { it.copy(enableVolumeKeyNav = !it.enableVolumeKeyNav) }
                 }
-            )
-            .padding(12.dp)
+            }
+            .padding(vertical = 10.dp, horizontal = 4.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (isActive) Color(0xFF4FC3F7) else Color.White,
-            modifier = Modifier.size(28.dp)
+            tint = if (isActive) activeTint else Color.White,
+            modifier = Modifier.size(26.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             fontSize = 10.sp,
-            color = if (isActive) Color(0xFF4FC3F7) else Color.White.copy(alpha = 0.9f),
+            color = if (isActive) activeTint else Color.White.copy(alpha = 0.9f),
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -2097,7 +2252,7 @@ fun TocFullScreenModal(
                     title = { Text("目次", fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "閉じる")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "閉じる")
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -2112,7 +2267,11 @@ fun TocFullScreenModal(
                 contentPadding = PaddingValues(vertical = 8.dp),
                 modifier = Modifier.fillMaxSize().padding(padding)
             ) {
-                itemsIndexed(chapters) { index, chapter ->
+                itemsIndexed(
+                    items = chapters,
+                    key = { index, ch -> "${index}_${ch.href}" },
+                    contentType = { _, _ -> "toc_item" }
+                ) { index, chapter ->
                     val isCurrentChapter = index == currentIndex
                     ListItem(
                         headlineContent = {
@@ -2146,8 +2305,7 @@ fun TocFullScreenModal(
                         modifier = Modifier
                             .clickable { onChapterSelected(index) }
                             .background(
-                                if (isCurrentChapter)
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                                if (isCurrentChapter) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
                                 else Color.Transparent
                             )
                     )
@@ -2158,480 +2316,6 @@ fun TocFullScreenModal(
     }
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 全画面 クイック設定ダイアログ
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun QuickSettingsFullScreenDialog(
-    settings: AppSettings,
-    currentBook: Book,
-    onSettingsChanged: (AppSettings) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true)
-    ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("読書設定", fontWeight = FontWeight.Bold) },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "閉じる")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp)
-                    )
-                )
-            },
-            modifier = Modifier.fillMaxSize()
-        ) { padding ->
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.fillMaxSize().padding(padding)
-            ) {
-                if (currentBook.formatType == BookFormat.EPUB) {
-                    item {
-                        Text("表示プレビュー", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp))
-                        ReaderPreview(settings = settings)
-                    }
-
-                    // EPUB設定
-                    item {
-                        Text("文字・表示", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-
-                    item {
-                        // フォントサイズ
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text("フォントサイズ", modifier = Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(onClick = { onSettingsChanged(settings.copy(epubFontSize = (settings.epubFontSize - 2).coerceAtLeast(10))) }) { Text("－") }
-                                Text("${settings.epubFontSize}sp", modifier = Modifier.align(Alignment.CenterVertically), fontWeight = FontWeight.Bold)
-                                FilledTonalButton(onClick = { onSettingsChanged(settings.copy(epubFontSize = (settings.epubFontSize + 2).coerceAtMost(40))) }) { Text("＋") }
-                            }
-                        }
-                    }
-
-                    item {
-                        // 行間
-                        Column {
-                            Text("行間: ${String.format("%.1f", settings.epubLineSpacing)}")
-                            Slider(
-                                value = settings.epubLineSpacing,
-                                onValueChange = { onSettingsChanged(settings.copy(epubLineSpacing = it)) },
-                                valueRange = 1.0f..3.0f, steps = 20
-                            )
-                        }
-                    }
-
-                    item {
-                        // ルビサイズ
-                        Column {
-                            Text("ルビのサイズ: ${String.format("%.2f", settings.epubRubySize)}em")
-                            Slider(
-                                value = settings.epubRubySize,
-                                onValueChange = { onSettingsChanged(settings.copy(epubRubySize = it)) },
-                                valueRange = 0.3f..1.0f, steps = 14
-                            )
-                        }
-                    }
-
-                    item {
-                        // 余白
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text("余白", modifier = Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(onClick = { onSettingsChanged(settings.copy(epubMargin = (settings.epubMargin - 4).coerceAtLeast(0))) }) { Text("－") }
-                                Text("${settings.epubMargin}dp", modifier = Modifier.align(Alignment.CenterVertically), fontWeight = FontWeight.Bold)
-                                FilledTonalButton(onClick = { onSettingsChanged(settings.copy(epubMargin = (settings.epubMargin + 4).coerceAtMost(48))) }) { Text("＋") }
-                            }
-                        }
-                    }
-
-                    item {
-                        // 表示方向
-                        Text("表示方向", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = settings.epubDirection == EpubDirection.HORIZONTAL,
-                                onClick = { onSettingsChanged(settings.copy(epubDirection = EpubDirection.HORIZONTAL)) },
-                                label = { Text("横書き") }, modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = settings.epubDirection == EpubDirection.VERTICAL,
-                                onClick = { onSettingsChanged(settings.copy(epubDirection = EpubDirection.VERTICAL)) },
-                                label = { Text("縦書き") }, modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    item {
-                        // 背景色プリセット
-                        Text("背景色", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("ホワイト" to "#FFFFFF", "セピア" to "#F4ECD8",
-                                   "ダーク" to "#121212", "ネイビー" to "#1A2332").forEach { (label, hex) ->
-                                FilterChip(
-                                    selected = settings.epubBackgroundColor.uppercase() == hex.uppercase(),
-                                    onClick = { onSettingsChanged(settings.copy(
-                                        epubBackgroundColor = hex, epubBackgroundType = BackgroundType.COLOR)) },
-                                    label = { Text(label, fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        HexColorPicker(
-                            title = "背景カスタム色",
-                            initialColorHex = settings.epubBackgroundColor,
-                            onColorSelected = { onSettingsChanged(settings.copy(epubBackgroundColor = it, epubBackgroundType = BackgroundType.COLOR)) }
-                        )
-                    }
-
-                    item {
-                        // 文字色
-                        Text("文字色", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("ブラック" to "#212121", "ライトグレー" to "#ECEFF1",
-                                   "グレー" to "#757575", "ホワイト" to "#FFFFFF").forEach { (label, hex) ->
-                                FilterChip(
-                                    selected = settings.epubTextColor.uppercase() == hex.uppercase(),
-                                    onClick = { onSettingsChanged(settings.copy(epubTextColor = hex)) },
-                                    label = { Text(label, fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        HexColorPicker(
-                            title = "文字カスタム色",
-                            initialColorHex = settings.epubTextColor,
-                            onColorSelected = { onSettingsChanged(settings.copy(epubTextColor = it)) }
-                        )
-                    }
-
-                    item {
-                        Text("自動スクロール・カウントダウン設定", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-
-                    item {
-                        Column {
-                            Text("自動スクロール速度: ${settings.autoScrollSpeed}")
-                            Slider(
-                                value = settings.autoScrollSpeed.toFloat(),
-                                onValueChange = { onSettingsChanged(settings.copy(autoScrollSpeed = it.toInt())) },
-                                valueRange = 1f..20f,
-                                steps = 19
-                            )
-                        }
-                    }
-
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text("開始までのカウントダウン", modifier = Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(0 to "なし", 3 to "3秒", 5 to "5秒").forEach { (secs, label) ->
-                                    FilterChip(
-                                        selected = settings.countdownSeconds == secs,
-                                        onClick = { onSettingsChanged(settings.copy(countdownSeconds = secs)) },
-                                        label = { Text(label) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Text("RSVP 速読設定", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text("RSVP時の画面向き", modifier = Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf(0 to "自動", 1 to "縦固定", 2 to "横固定").forEach { (orientation, label) ->
-                                    FilterChip(
-                                        selected = settings.rsvpScreenOrientation == orientation,
-                                        onClick = { onSettingsChanged(settings.copy(rsvpScreenOrientation = orientation)) },
-                                        label = { Text(label, fontSize = 11.sp) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Text("便利機能設定", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text("クイックメニューに音楽コントロールを表示", modifier = Modifier.weight(1f))
-                            Switch(
-                                checked = settings.enableMusicControls,
-                                onCheckedChange = { onSettingsChanged(settings.copy(enableMusicControls = it)) }
-                            )
-                        }
-                    }
-                } else {
-                    // CBZ設定
-                    item {
-                        Text("CBZ 設定", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-                    item {
-                        Text("読み進め方向")
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = settings.cbzDirection == CbzDirection.LTR,
-                                onClick = { onSettingsChanged(settings.copy(cbzDirection = CbzDirection.LTR)) },
-                                label = { Text("左から右 (LTR)") }, modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = settings.cbzDirection == CbzDirection.RTL,
-                                onClick = { onSettingsChanged(settings.copy(cbzDirection = CbzDirection.RTL)) },
-                                label = { Text("右から左 (RTL)") }, modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class PreviewLoadState(
-    val fontSize: Int,
-    val lineSpacing: Float,
-    val rubySize: Float,
-    val margin: Int,
-    val direction: EpubDirection,
-    val backgroundColor: String,
-    val textColor: String,
-    val forceCssOverwrite: Boolean,
-    val localFontPath: String?,
-    val epubCustomCss: String
-)
-
-// プレビューの固定高さ (180.dp と一致)
-private const val PREVIEW_HEIGHT_DP = 180
-
-@Composable
-fun ReaderPreview(settings: AppSettings, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    // 改行コードによる予期せぬカラム割れを防ぐため、1行の文字列として定義
-    val sampleText = "<ruby>吾輩<rt>わがはい</rt></ruby>は<ruby>猫<rt>ねこ</rt></ruby>である。名前はまだ無い。どこで生まれたかとんと見当がつかぬ。"
-
-    val isVertical = settings.epubDirection == EpubDirection.VERTICAL
-    val bgColor = try {
-        Color(android.graphics.Color.parseColor(settings.epubBackgroundColor))
-    } catch (e: Exception) {
-        Color.White
-    }
-
-    // フォントファイルをキャッシュディレクトリに非同期でコピーして file:/// パスを取得
-    var localFontPath by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(settings.epubCustomFontUri) {
-        val uriStr = settings.epubCustomFontUri
-        if (uriStr != null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    context.cacheDir.listFiles()?.forEach { file ->
-                        if (file.name.startsWith("active_preview_font_")) {
-                            file.delete()
-                        }
-                    }
-                    val uri = Uri.parse(uriStr)
-                    val fontHash = uriStr.hashCode().toString()
-                    val extension = if (uriStr.lowercase().endsWith(".otf")) "otf" else "ttf"
-                    val tempFile = java.io.File(context.cacheDir, "active_preview_font_${fontHash}.$extension")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        tempFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    if (tempFile.exists()) {
-                        localFontPath = "file://${tempFile.absolutePath}"
-                    }
-                } catch (e: Exception) {
-                    localFontPath = null
-                }
-            }
-        } else {
-            localFontPath = null
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(PREVIEW_HEIGHT_DP.dp)
-            .clip(RectangleShape)
-            .background(bgColor)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RectangleShape)
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    val webSettings = this.settings
-                    webSettings.javaScriptEnabled = false
-                    webSettings.allowFileAccess = true
-                    webSettings.allowContentAccess = true
-                    isHorizontalScrollBarEnabled = true
-                    isVerticalScrollBarEnabled = true
-                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
-            },
-            update = { webView ->
-                // EpubContentViewと完全同一 of 変数定義
-                val imp = if (settings.forceCssOverwrite) " !important" else ""
-                val selector = if (settings.forceCssOverwrite) "body, body *" else "body"
-                val dirSelector = if (settings.forceCssOverwrite) "html, body, div, p, span, section, article" else "html, body"
-
-                val newState = PreviewLoadState(
-                    fontSize = settings.epubFontSize,
-                    lineSpacing = settings.epubLineSpacing,
-                    rubySize = settings.epubRubySize,
-                    margin = settings.epubMargin,
-                    direction = settings.epubDirection,
-                    backgroundColor = settings.epubBackgroundColor,
-                    textColor = settings.epubTextColor,
-                    forceCssOverwrite = settings.forceCssOverwrite,
-                    localFontPath = localFontPath,
-                    epubCustomCss = settings.epubCustomCss
-                )
-
-                val oldState = webView.tag as? PreviewLoadState
-                if (oldState == newState) {
-                    return@AndroidView
-                }
-                webView.tag = newState
-
-                // 背景CSS (EpubContentViewと完全同一)
-                val backgroundCss = if (settings.epubBackgroundType == BackgroundType.IMAGE &&
-                        settings.epubBackgroundImageUri != null) {
-                    """
-                    body {
-                        background-image: url('${settings.epubBackgroundImageUri}');
-                        background-size: cover;
-                        background-repeat: no-repeat;
-                        background-attachment: fixed;
-                    }
-                    """.trimIndent()
-                } else {
-                    "body { background-color: ${settings.epubBackgroundColor}; }"
-                }
-
-                // カスタムフォント CSS (EpubContentViewと完全同一)
-                val defaultFontUrl = "file:///android_asset/fonts/NotoSansJP-Regular.ttf"
-                val customFontCss = if (localFontPath != null) {
-                    """
-                    @font-face {
-                        font-family: 'CustomFont';
-                        src: url('$localFontPath');
-                    }
-                    $selector { font-family: 'CustomFont', sans-serif$imp; }
-                    """.trimIndent()
-                } else {
-                    """
-                    @font-face {
-                        font-family: 'NotoSansJP';
-                        src: url('$defaultFontUrl');
-                    }
-                    $selector { font-family: 'NotoSansJP', sans-serif$imp; }
-                    """.trimIndent()
-                }
-
-                // 表示方向CSS (EpubContentViewと完全同一。高さはプレビューの固定値を使用)
-                val directionCss = if (isVertical) {
-                    """
-                    $dirSelector {
-                        writing-mode: vertical-rl$imp;
-                        -webkit-writing-mode: vertical-rl$imp;
-                    }
-                    html, body {
-                        height: ${PREVIEW_HEIGHT_DP}px !important;
-                    }
-                    body {
-                        margin: 0;
-                        padding: ${settings.epubMargin}px;
-                        box-sizing: border-box;
-                    }
-                    img { max-height: 80vh; width: auto; }
-                    """.trimIndent()
-                } else {
-                    """
-                    $dirSelector {
-                        writing-mode: horizontal-tb$imp;
-                        -webkit-writing-mode: horizontal-tb$imp;
-                    }
-                    body {
-                        margin: 0;
-                        padding: ${settings.epubMargin}px;
-                        box-sizing: border-box;
-                    }
-                    img { max-width: 100%; height: auto; }
-                    """.trimIndent()
-                }
-
-                // 全体HTML (EpubContentViewと完全同一の構造)
-                val fullHtml = """
-                    <!DOCTYPE html>
-                    <html>
-                    <head>
-                        <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
-                        <style>
-                            $selector {
-                                font-size: ${settings.epubFontSize}px$imp;
-                                line-height: ${settings.epubLineSpacing}$imp;
-                                color: ${settings.epubTextColor}$imp;
-                                letter-spacing: 0.9em$imp;
-                            }
-                            rt {
-                                font-size: ${settings.epubRubySize}em$imp;
-                            }
-                            img {
-                                max-width: 100%;
-                                height: auto;
-                            }
-                            $backgroundCss
-                            $customFontCss
-                            $directionCss
-                            /* Custom CSS */
-                            ${settings.epubCustomCss}
-                        </style>
-                    </head>
-                    <body>
-                        $sampleText
-                    </body>
-                    </html>
-                """.trimIndent()
-                webView.loadDataWithBaseURL("file:///", fullHtml, "text/html", "UTF-8", null)
-            },
-            onRelease = { webView ->
-                webView.destroy()
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-    }
-}
-
 // ─────────────────────────────────────
 // RSVP 速読ダイアログ
 // ─────────────────────────────────────
@@ -2639,22 +2323,22 @@ fun ReaderPreview(settings: AppSettings, modifier: Modifier = Modifier) {
 fun RsvpDialog(
     htmlContent: String,
     settings: AppSettings,
+    onUserInteraction: () -> Unit,
     onDismiss: () -> Unit,
-    onSettingsChanged: (AppSettings) -> Unit
+    onSettingsChanged: ((AppSettings) -> AppSettings) -> Unit
 ) {
     val context = LocalContext.current
 
-    // RSVP画面の向き設定の適用と復元
     DisposableEffect(settings.rsvpScreenOrientation, settings.screenRotationLock) {
-        val activity = context as? android.app.Activity
+        val activity = context as? Activity
         activity?.let { act ->
             val targetOrientation = when (settings.rsvpScreenOrientation) {
-                1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                1 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                2 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 else -> when (settings.screenRotationLock) {
-                    1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    1 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    2 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             }
             if (act.requestedOrientation != targetOrientation) {
@@ -2662,72 +2346,71 @@ fun RsvpDialog(
             }
         }
         onDispose {
-            val activity = context as? android.app.Activity
-            activity?.let { act ->
-                val restoreOrientation = when (settings.screenRotationLock) {
-                    1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                }
-                if (act.requestedOrientation != restoreOrientation) {
-                    act.requestedOrientation = restoreOrientation
-                }
+            val act = context as? Activity ?: return@onDispose
+            val restoreOrientation = when (settings.screenRotationLock) {
+                1 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                2 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            if (act.requestedOrientation != restoreOrientation) {
+                act.requestedOrientation = restoreOrientation
             }
         }
     }
-    // RSVP中はリフレッシュレートを最高値に設定
+
     DisposableEffect(Unit) {
-        val activity = context as? android.app.Activity
-        activity?.let { act ->
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                val window = act.window
-                val params = window.attributes
-                val originalModeId = params.preferredDisplayModeId
-                val modes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                    act.display?.supportedModes
-                } else {
-                    @Suppress("DEPRECATION")
-                    window.windowManager.defaultDisplay.supportedModes
-                }
-                val highestMode = modes?.maxByOrNull { it.refreshRate }
-                if (highestMode != null && highestMode.modeId != originalModeId) {
-                    params.preferredDisplayModeId = highestMode.modeId
-                    window.attributes = params
-                }
-                onDispose {
-                    val restoreParams = window.attributes
-                    if (restoreParams.preferredDisplayModeId != originalModeId) {
-                        restoreParams.preferredDisplayModeId = originalModeId
-                        window.attributes = restoreParams
-                    }
-                }
+        val act = context as? Activity
+        if (act != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val window = act.window
+            val params = window.attributes
+            val originalModeId = params.preferredDisplayModeId
+            val modes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                act.display?.supportedModes
             } else {
-                onDispose {}
+                @Suppress("DEPRECATION")
+                window.windowManager.defaultDisplay.supportedModes
             }
-        } ?: onDispose {}
+            val highestMode = modes?.maxByOrNull { it.refreshRate }
+            if (highestMode != null && highestMode.modeId != originalModeId) {
+                params.preferredDisplayModeId = highestMode.modeId
+                window.attributes = params
+            }
+            onDispose {
+                val restoreParams = window.attributes
+                if (restoreParams.preferredDisplayModeId != originalModeId) {
+                    restoreParams.preferredDisplayModeId = originalModeId
+                    window.attributes = restoreParams
+                }
+            }
+        } else {
+            onDispose {}
+        }
     }
 
     val words = remember(htmlContent) {
-        val cleanText = htmlContent.replace(Regex("<[^>]*>"), "")
-        cleanText.split(Regex("[\\s、。，．,.！？!?\n]+")).filter { it.isNotBlank() }
+        val withoutBlocks = htmlContent
+            .replace(HEAD_OR_STYLE_REGEX, " ")
+            .replace(HTML_TAG_REGEX, " ")
+        val decoded = HtmlCompat.fromHtml(withoutBlocks, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+        decoded.split(RSVP_SPLIT_REGEX).filter { it.isNotBlank() }
     }
 
-    var currentWordIndex by remember { mutableStateOf(0) }
+    var currentWordIndex by rememberSaveable { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(true) }
-    var rsvpSpeed by remember { mutableStateOf<Int>(settings.rsvpSpeed.coerceAtLeast(60)) }
-
-    var rsvpCountdown by remember { mutableStateOf(if (settings.countdownSeconds > 0) settings.countdownSeconds else 0) }
+    var rsvpSpeed by remember(settings.rsvpSpeed) {
+        mutableIntStateOf(settings.rsvpSpeed.coerceIn(100, 1000))
+    }
+    var rsvpCountdown by remember { mutableIntStateOf(if (settings.countdownSeconds > 0) settings.countdownSeconds else 0) }
 
     val delayMs = remember(rsvpSpeed) {
-        (60000L / rsvpSpeed.toLong()).coerceIn(100L, 2000L)
+        (60_000L / rsvpSpeed.toLong()).coerceIn(60L, 2000L)
     }
 
-    // カウントダウン処理
     LaunchedEffect(isPlaying, currentWordIndex) {
         if (isPlaying && settings.countdownSeconds > 0 && currentWordIndex == 0) {
             rsvpCountdown = settings.countdownSeconds
             while (rsvpCountdown > 0) {
-                kotlinx.coroutines.delay(1000L)
+                delay(1000L)
                 rsvpCountdown--
             }
         } else {
@@ -2735,12 +2418,12 @@ fun RsvpDialog(
         }
     }
 
-    // 単語の進行処理
-    LaunchedEffect(isPlaying, currentWordIndex, rsvpSpeed, rsvpCountdown) {
-        if (isPlaying && rsvpCountdown == 0 && words.isNotEmpty() && currentWordIndex < words.size - 1) {
-            kotlinx.coroutines.delay(timeMillis = delayMs)
+    LaunchedEffect(isPlaying, currentWordIndex, rsvpSpeed, rsvpCountdown, words.size) {
+        if (isPlaying && rsvpCountdown == 0 && words.isNotEmpty() && currentWordIndex < words.lastIndex) {
+            delay(delayMs)
+            onUserInteraction()
             currentWordIndex++
-        } else if (currentWordIndex >= words.size - 1) {
+        } else if (words.isEmpty() || currentWordIndex >= words.lastIndex) {
             isPlaying = false
         }
     }
@@ -2772,69 +2455,104 @@ fun RsvpDialog(
                             fontSize = 72.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
                     } else {
                         val word = if (words.isNotEmpty() && currentWordIndex in words.indices) words[currentWordIndex] else "読了"
                         Text(
                             text = word,
-                            fontSize = 40.sp,
+                            fontSize = settings.rsvpFontSize.coerceIn(16, 80).sp,
                             fontWeight = FontWeight.Bold,
                             color = if (settings.epubEnableNightEyeStrainMode) Color(0xFFFF3B30) else Color.White,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(bottom = 24.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(bottom = 20.dp)
                 ) {
-                    IconButton(onClick = { currentWordIndex = (currentWordIndex - 5).coerceAtLeast(0) }) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "5戻る", tint = Color.White)
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        if (words.isNotEmpty()) {
+                            currentWordIndex = (currentWordIndex - 5).coerceAtLeast(0)
+                        }
+                    }) {
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "5語戻る", tint = Color.White)
                     }
-                    IconButton(onClick = { isPlaying = !isPlaying }) {
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        isPlaying = !isPlaying
+                    }) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "再生/一時停止",
+                            contentDescription = if (isPlaying) "一時停止" else "再生",
                             tint = Color.White,
                             modifier = Modifier.size(36.dp)
                         )
                     }
-                    IconButton(onClick = { currentWordIndex = (currentWordIndex + 5).coerceIn(words.indices) }) {
-                        Icon(imageVector = Icons.Default.ArrowForward, contentDescription = "5進む", tint = Color.White)
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        if (words.isNotEmpty()) {
+                            currentWordIndex = (currentWordIndex + 5).coerceIn(0, words.lastIndex)
+                        }
+                    }) {
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "5語進む", tint = Color.White)
                     }
-                    
-                    // RSVP 向き切替ボタン
-                    IconButton(
+
+                    val orientationLabel = when (settings.rsvpScreenOrientation) {
+                        1 -> "縦"
+                        2 -> "横"
+                        else -> "自動"
+                    }
+                    TextButton(
                         onClick = {
-                            onSettingsChanged(settings.copy(rsvpScreenOrientation = (settings.rsvpScreenOrientation + 1) % 3))
+                            onSettingsChanged { it.copy(rsvpScreenOrientation = (it.rsvpScreenOrientation + 1) % 3) }
                         }
                     ) {
                         Icon(
                             imageVector = Icons.Default.ScreenRotation,
-                            contentDescription = "向き切替",
-                            tint = if (settings.rsvpScreenOrientation != 0) Color(0xFF4FC3F7) else Color.White
+                            contentDescription = "画面の向き",
+                            tint = if (settings.rsvpScreenOrientation != 0) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = orientationLabel,
+                            color = if (settings.rsvpScreenOrientation != 0) MaterialTheme.colorScheme.primary else Color.White,
+                            fontSize = 12.sp
                         )
                     }
                 }
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+                    modifier = Modifier.fillMaxWidth(0.85f).padding(bottom = 24.dp)
                 ) {
-                    val currentOrientationLabel = when (settings.rsvpScreenOrientation) {
-                        1 -> "縦画面固定"
-                        2 -> "横画面固定"
-                        else -> "回転自動"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Text("表示速度", color = Color.White, fontSize = 12.sp)
+                        }
+                        Text("$rsvpSpeed 語/分", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("表示速度: $rsvpSpeed 文字/分  (${currentOrientationLabel})", color = Color.White, fontSize = 12.sp)
                     Slider(
                         value = rsvpSpeed.toFloat(),
                         onValueChange = { rsvpSpeed = it.toInt() },
+                        onValueChangeFinished = {
+                            onSettingsChanged { it.copy(rsvpSpeed = rsvpSpeed) }
+                        },
                         valueRange = 100f..1000f,
-                        modifier = Modifier.fillMaxWidth(0.8f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -2847,38 +2565,25 @@ fun RsvpDialog(
 }
 
 // ─────────────────────────────────────
-// WebView JavaScript用インターフェース
-// ─────────────────────────────────────
-class WebAppInterface(
-    private val onTextSelected: (String) -> Unit,
-    private val onSelectionCleared: () -> Unit
-) {
-    @android.webkit.JavascriptInterface
-    fun onTextSelected(text: String) {
-        onTextSelected(text)
-    }
-
-    @android.webkit.JavascriptInterface
-    fun onSelectionCleared() {
-        onSelectionCleared()
-    }
-}
-
-// ─────────────────────────────────────
 // 画面輝度調整ダイアログ
 // ─────────────────────────────────────
 @Composable
 fun BrightnessDialog(
     settings: AppSettings,
-    onSettingsChanged: (AppSettings) -> Unit,
+    onSettingsChanged: ((AppSettings) -> AppSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var brightness by remember { mutableStateOf(if (settings.brightnessValue >= 0f) settings.brightnessValue else 0.5f) }
-    var forceBrightness by remember { mutableStateOf(settings.brightnessValue >= 0f) }
+    var brightness by remember(settings.brightnessValue) {
+        mutableFloatStateOf(if (settings.brightnessValue >= 0f) settings.brightnessValue.coerceIn(0.05f, 1f) else 0.5f)
+    }
+    var forceBrightness by remember(settings.brightnessValue) {
+        mutableStateOf(settings.brightnessValue >= 0f)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("画面輝度調整", fontWeight = FontWeight.Bold) },
+        shape = RoundedCornerShape(16.dp),
+        title = { Text("画面の明るさ", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -2888,15 +2593,15 @@ fun BrightnessDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("画面輝度の強制", modifier = Modifier.weight(1f))
+                    Text("手動で調整", modifier = Modifier.weight(1f))
                     Switch(
                         checked = forceBrightness,
                         onCheckedChange = { force ->
                             forceBrightness = force
                             if (force) {
-                                onSettingsChanged(settings.copy(brightnessValue = brightness))
+                                onSettingsChanged { it.copy(brightnessValue = brightness) }
                             } else {
-                                onSettingsChanged(settings.copy(brightnessValue = -1f))
+                                onSettingsChanged { it.copy(brightnessValue = -1f) }
                             }
                         }
                     )
@@ -2905,20 +2610,28 @@ fun BrightnessDialog(
                 if (forceBrightness) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.End,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("輝度レベル", fontSize = 12.sp)
                             Text("${(brightness * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        Slider(
-                            value = brightness,
-                            onValueChange = { level ->
-                                brightness = level
-                                onSettingsChanged(settings.copy(brightnessValue = level))
-                            },
-                            valueRange = 0.05f..1.0f
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.BrightnessLow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Slider(
+                                value = brightness,
+                                onValueChange = { level -> brightness = level },
+                                onValueChangeFinished = {
+                                    onSettingsChanged { it.copy(brightnessValue = brightness) }
+                                },
+                                valueRange = 0.05f..1.0f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.Default.BrightnessHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -2927,82 +2640,39 @@ fun BrightnessDialog(
             TextButton(onClick = onDismiss) {
                 Text("閉じる")
             }
-        },
-        shape = RectangleShape
+        }
     )
 }
 
 fun getPageNavigationJs(isForward: Boolean, isVertical: Boolean, stepExpr: String): String {
-    return if (isVertical) {
-        if (isForward) {
-            """
-                (function(){
-                    var oldX = window.scrollX || document.documentElement.scrollLeft;
-                    window.scrollBy(-1, 0);
-                    var newX = window.scrollX || document.documentElement.scrollLeft;
-                    var atEdge = Math.abs(newX - oldX) < 0.5;
-                    if (atEdge) {
-                        return true;
-                    } else {
-                        var step = $stepExpr;
-                        window.scrollBy(1 - step, 0);
-                        return false;
-                    }
-                })()
-            """.trimIndent()
-        } else {
-            """
-                (function(){
-                    var oldX = window.scrollX || document.documentElement.scrollLeft;
-                    window.scrollBy(1, 0);
-                    var newX = window.scrollX || document.documentElement.scrollLeft;
-                    var atEdge = Math.abs(newX - oldX) < 0.5;
-                    if (atEdge) {
-                        return true;
-                    } else {
-                        var step = $stepExpr;
-                        window.scrollBy(step - 1, 0);
-                        return false;
-                    }
-                })()
-            """.trimIndent()
-        }
+    val axisScrollBy = if (isVertical) {
+        val delta = if (isForward) -1 else 1
+        val stepDelta = if (isForward) "1 - step" else "step - 1"
+        val prop = "window.scrollX || document.documentElement.scrollLeft"
+        Triple("window.scrollBy($delta, 0)", prop, "window.scrollBy($stepDelta, 0)")
     } else {
-        if (isForward) {
-            """
-                (function(){
-                    var oldY = window.scrollY || document.documentElement.scrollTop;
-                    window.scrollBy(0, 1);
-                    var newY = window.scrollY || document.documentElement.scrollTop;
-                    var atEdge = Math.abs(newY - oldY) < 0.5;
-                    if (atEdge) {
-                        return true;
-                    } else {
-                        var step = $stepExpr;
-                        window.scrollBy(0, step - 1);
-                        return false;
-                    }
-                })()
-            """.trimIndent()
-        } else {
-            """
-                (function(){
-                    var oldY = window.scrollY || document.documentElement.scrollTop;
-                    window.scrollBy(0, -1);
-                    var newY = window.scrollY || document.documentElement.scrollTop;
-                    var atEdge = Math.abs(newY - oldY) < 0.5;
-                    if (atEdge) {
-                        return true;
-                    } else {
-                        var step = $stepExpr;
-                        window.scrollBy(0, 1 - step);
-                        return false;
-                    }
-                })()
-            """.trimIndent()
-        }
+        val delta = if (isForward) 1 else -1
+        val stepDelta = if (isForward) "step - 1" else "1 - step"
+        val prop = "window.scrollY || document.documentElement.scrollTop"
+        Triple("window.scrollBy(0, $delta)", prop, "window.scrollBy(0, $stepDelta)")
     }
+    return """
+        (function(){
+            var oldPos = ${axisScrollBy.second};
+            ${axisScrollBy.first};
+            var newPos = ${axisScrollBy.second};
+            var atEdge = Math.abs(newPos - oldPos) < 0.5;
+            if (atEdge) {
+                return true;
+            } else {
+                var step = $stepExpr;
+                if (step <= 0) {
+                    ${if (isVertical) "window.scrollBy(${if (isForward) 1 else -1}, 0);" else "window.scrollBy(0, ${if (isForward) -1 else 1});"}
+                } else {
+                    ${axisScrollBy.third};
+                }
+                return false;
+            }
+        })()
+    """.trimIndent()
 }
-
-
-

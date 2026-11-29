@@ -1,19 +1,18 @@
 package cc.namekuji.tumugi.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [Folder::class, Book::class, AppSettings::class, Bookmark::class],
-    version = 20,
+    version = 21,
     exportSchema = false
 )
 @TypeConverters(Converters::class, SettingsConverters::class)
@@ -211,11 +210,123 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v17以前で追加されていた紙テクスチャ関連の廃止カラムをテーブル再構築により除去する。
+         * 【設計意図】
+         * minSdk = 26 環境の SQLite は ALTER TABLE DROP COLUMN に未対応のため、
+         * 一時テーブルを作成して現存カラムのみをコピーし置換することで Room のスキーマ検証を通過させます。
+         */
         val MIGRATION_17_18 = object : Migration(17, 18) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // SQLite does not support DROP COLUMN directly.
-                // We keep the columns in SQLite but remove properties from AppSettings.
-                // An empty migration is sufficient to update the Room identity hash.
+                val cols = listOf(
+                    "id INTEGER NOT NULL",
+                    "themeMode TEXT NOT NULL",
+                    "epubFontSize INTEGER NOT NULL",
+                    "epubLineSpacing REAL NOT NULL",
+                    "epubMargin INTEGER NOT NULL",
+                    "epubDirection TEXT NOT NULL",
+                    "epubCustomFontUri TEXT",
+                    "epubFontFolderUri TEXT",
+                    "epubBackgroundType TEXT NOT NULL",
+                    "epubBackgroundColor TEXT NOT NULL",
+                    "epubTextColor TEXT NOT NULL",
+                    "epubBackgroundImageUri TEXT",
+                    "cbzDirection TEXT NOT NULL",
+                    "navAllowedInput TEXT NOT NULL",
+                    "navMode TEXT NOT NULL",
+                    "enableAnimation INTEGER NOT NULL",
+                    "animationType TEXT NOT NULL",
+                    "enableVolumeKeyNav INTEGER NOT NULL",
+                    "enableFullscreen INTEGER NOT NULL",
+                    "keepScreenOn INTEGER NOT NULL",
+                    "bookSourceFolderUris TEXT NOT NULL",
+                    "isFoldersCollapsed INTEGER NOT NULL",
+                    "isBooksCollapsed INTEGER NOT NULL",
+                    "forceCssOverwrite INTEGER NOT NULL",
+                    "epubRubySize REAL NOT NULL",
+                    "epubCustomCss TEXT NOT NULL",
+                    "enableBlueLightFilter INTEGER NOT NULL",
+                    "blueLightFilterOpacity REAL NOT NULL",
+                    "brightnessValue REAL NOT NULL",
+                    "restoreBrightness INTEGER NOT NULL",
+                    "tapZoneMapping INTEGER NOT NULL",
+                    "enableEdgeProtect INTEGER NOT NULL",
+                    "screenRotationLock INTEGER NOT NULL",
+                    "showFullscreenStatus INTEGER NOT NULL",
+                    "fullscreenStatusPosition INTEGER NOT NULL",
+                    "isFoldersCollapsedEpub INTEGER NOT NULL",
+                    "isBooksCollapsedEpub INTEGER NOT NULL",
+                    "isFoldersCollapsedCbz INTEGER NOT NULL",
+                    "isBooksCollapsedCbz INTEGER NOT NULL",
+                    "isFoldersCollapsedAll INTEGER NOT NULL",
+                    "isBooksCollapsedAll INTEGER NOT NULL",
+                    "enableResumeOnStart INTEGER NOT NULL",
+                    "lastReadBookId TEXT",
+                    "enableAutoScroll INTEGER NOT NULL",
+                    "autoScrollSpeed INTEGER NOT NULL",
+                    "enableRsvp INTEGER NOT NULL",
+                    "rsvpSpeed INTEGER NOT NULL",
+                    "enableNightEyeStrainMode INTEGER NOT NULL",
+                    "showRuby INTEGER NOT NULL",
+                    "cbzScaleAlgorithm INTEGER NOT NULL",
+                    "cbzInvertColor INTEGER NOT NULL",
+                    "cbzGrayscale INTEGER NOT NULL",
+                    "cbzTwoPageSpread INTEGER NOT NULL",
+                    "cbzAutoCrop INTEGER NOT NULL",
+                    "cbzSkipCorrupted INTEGER NOT NULL",
+                    "bookshelfSortType INTEGER NOT NULL",
+                    "bookshelfStatusFilter TEXT NOT NULL",
+                    "bookshelfTagFilter TEXT NOT NULL",
+                    "bookshelfViewTypeEpub TEXT NOT NULL",
+                    "bookshelfViewTypeCbz TEXT NOT NULL",
+                    "bookshelfViewTypeAll TEXT NOT NULL",
+                    "bookshelfTextSizeEpub INTEGER NOT NULL",
+                    "bookshelfTextSizeCbz INTEGER NOT NULL",
+                    "bookshelfTextSizeAll INTEGER NOT NULL",
+                    "bookshelfCardSize INTEGER NOT NULL",
+                    "uiAccentColor TEXT NOT NULL",
+                    "readerRefreshRate INTEGER NOT NULL",
+                    "volumeKeyDebounceMs INTEGER NOT NULL",
+                    "overscrollThreshold REAL NOT NULL",
+                    "statsReadingTimeToday INTEGER NOT NULL",
+                    "statsReadingTimeYesterday INTEGER NOT NULL",
+                    "statsReadingTimeCumulative INTEGER NOT NULL",
+                    "statsLastActiveDay TEXT NOT NULL",
+                    "statsReadCharacters INTEGER NOT NULL",
+                    "rsvpFontSize INTEGER NOT NULL",
+                    "quickMenuTiles TEXT NOT NULL",
+                    "quickMenuColumns INTEGER NOT NULL",
+                    "rsvpScreenOrientation INTEGER NOT NULL",
+                    "countdownSeconds INTEGER NOT NULL",
+                    "enableMusicControls INTEGER NOT NULL",
+                    "startupScreen TEXT NOT NULL",
+                    "widgetSortType INTEGER NOT NULL",
+                    "statsReadingTimeHistoryJson TEXT NOT NULL",
+                    "quickMenuRows INTEGER NOT NULL",
+                    "widgetPinFavorites INTEGER NOT NULL",
+                    "bookshelfPinFavorites INTEGER NOT NULL",
+                    "navTapScrollAmount TEXT NOT NULL",
+                    "navVolumeScrollAmount TEXT NOT NULL",
+                    "quickMenuPadding INTEGER NOT NULL",
+                    "readerTopMargin INTEGER NOT NULL",
+                    "readerBottomMargin INTEGER NOT NULL",
+                    "epubEnableBlueLightFilter INTEGER NOT NULL",
+                    "epubBlueLightFilterOpacity REAL NOT NULL",
+                    "epubEnableNightEyeStrainMode INTEGER NOT NULL",
+                    "cbzEnableBlueLightFilter INTEGER NOT NULL",
+                    "cbzBlueLightFilterOpacity REAL NOT NULL",
+                    "cbzEnableNightEyeStrainMode INTEGER NOT NULL"
+                )
+                val colNames = cols.joinToString(", ") { "`${it.substringBefore(' ')}`" }
+                val colDefs = cols.joinToString(", ") {
+                    val name = it.substringBefore(' ')
+                    val rest = it.substringAfter(' ')
+                    "`$name` $rest"
+                }
+                db.execSQL("CREATE TABLE IF NOT EXISTS `app_settings_new` ($colDefs, PRIMARY KEY(`id`))")
+                db.execSQL("INSERT INTO `app_settings_new` ($colNames) SELECT $colNames FROM `app_settings`")
+                db.execSQL("DROP TABLE `app_settings`")
+                db.execSQL("ALTER TABLE `app_settings_new` RENAME TO `app_settings`")
             }
         }
 
@@ -247,9 +358,132 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        fun getDatabase(context: Context, scope: CoroutineScope): AppDatabase {
+        /** 検索・フォルダ階層・履歴クエリの高速化のためインデックスを追加する。 */
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_folderId` ON `books` (`folderId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_sourceUri` ON `books` (`sourceUri`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_lastReadAt` ON `books` (`lastReadAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_bookId` ON `bookmarks` (`bookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_folders_parentFolderId` ON `folders` (`parentFolderId`)")
+            }
+        }
+
+        private fun insertDefaultSettingsSync(db: SupportSQLiteDatabase) {
+            val d = AppSettings()
+            val sc = SettingsConverters()
+            val cv = ContentValues().apply {
+                put("id", d.id)
+                put("themeMode", sc.fromThemeMode(d.themeMode))
+                put("epubFontSize", d.epubFontSize)
+                put("epubLineSpacing", d.epubLineSpacing)
+                put("epubMargin", d.epubMargin)
+                put("epubDirection", sc.fromEpubDirection(d.epubDirection))
+                putNull("epubCustomFontUri")
+                putNull("epubFontFolderUri")
+                put("epubBackgroundType", sc.fromBackgroundType(d.epubBackgroundType))
+                put("epubBackgroundColor", d.epubBackgroundColor)
+                put("epubTextColor", d.epubTextColor)
+                putNull("epubBackgroundImageUri")
+                put("cbzDirection", sc.fromCbzDirection(d.cbzDirection))
+                put("navAllowedInput", sc.fromNavAllowedInput(d.navAllowedInput))
+                put("navMode", sc.fromNavMode(d.navMode))
+                put("enableAnimation", if (d.enableAnimation) 1 else 0)
+                put("animationType", sc.fromAnimationType(d.animationType))
+                put("enableVolumeKeyNav", if (d.enableVolumeKeyNav) 1 else 0)
+                put("enableFullscreen", if (d.enableFullscreen) 1 else 0)
+                put("keepScreenOn", if (d.keepScreenOn) 1 else 0)
+                put("bookSourceFolderUris", sc.fromList(d.bookSourceFolderUris))
+                put("isFoldersCollapsed", if (d.isFoldersCollapsed) 1 else 0)
+                put("isBooksCollapsed", if (d.isBooksCollapsed) 1 else 0)
+                put("forceCssOverwrite", if (d.forceCssOverwrite) 1 else 0)
+                put("epubRubySize", d.epubRubySize)
+                put("epubCustomCss", d.epubCustomCss)
+                put("enableBlueLightFilter", if (d.enableBlueLightFilter) 1 else 0)
+                put("blueLightFilterOpacity", d.blueLightFilterOpacity)
+                put("brightnessValue", d.brightnessValue)
+                put("restoreBrightness", if (d.restoreBrightness) 1 else 0)
+                put("tapZoneMapping", d.tapZoneMapping)
+                put("enableEdgeProtect", if (d.enableEdgeProtect) 1 else 0)
+                put("screenRotationLock", d.screenRotationLock)
+                put("showFullscreenStatus", if (d.showFullscreenStatus) 1 else 0)
+                put("fullscreenStatusPosition", d.fullscreenStatusPosition)
+                put("isFoldersCollapsedEpub", if (d.isFoldersCollapsedEpub) 1 else 0)
+                put("isBooksCollapsedEpub", if (d.isBooksCollapsedEpub) 1 else 0)
+                put("isFoldersCollapsedCbz", if (d.isFoldersCollapsedCbz) 1 else 0)
+                put("isBooksCollapsedCbz", if (d.isBooksCollapsedCbz) 1 else 0)
+                put("isFoldersCollapsedAll", if (d.isFoldersCollapsedAll) 1 else 0)
+                put("isBooksCollapsedAll", if (d.isBooksCollapsedAll) 1 else 0)
+                put("enableResumeOnStart", if (d.enableResumeOnStart) 1 else 0)
+                putNull("lastReadBookId")
+                put("enableAutoScroll", if (d.enableAutoScroll) 1 else 0)
+                put("autoScrollSpeed", d.autoScrollSpeed)
+                put("enableRsvp", if (d.enableRsvp) 1 else 0)
+                put("rsvpSpeed", d.rsvpSpeed)
+                put("enableNightEyeStrainMode", if (d.enableNightEyeStrainMode) 1 else 0)
+                put("showRuby", if (d.showRuby) 1 else 0)
+                put("cbzScaleAlgorithm", d.cbzScaleAlgorithm)
+                put("cbzInvertColor", if (d.cbzInvertColor) 1 else 0)
+                put("cbzGrayscale", if (d.cbzGrayscale) 1 else 0)
+                put("cbzTwoPageSpread", if (d.cbzTwoPageSpread) 1 else 0)
+                put("cbzAutoCrop", if (d.cbzAutoCrop) 1 else 0)
+                put("cbzSkipCorrupted", if (d.cbzSkipCorrupted) 1 else 0)
+                put("bookshelfSortType", d.bookshelfSortType)
+                put("bookshelfStatusFilter", d.bookshelfStatusFilter)
+                put("bookshelfTagFilter", d.bookshelfTagFilter)
+                put("bookshelfViewTypeEpub", d.bookshelfViewTypeEpub)
+                put("bookshelfViewTypeCbz", d.bookshelfViewTypeCbz)
+                put("bookshelfViewTypeAll", d.bookshelfViewTypeAll)
+                put("bookshelfTextSizeEpub", d.bookshelfTextSizeEpub)
+                put("bookshelfTextSizeCbz", d.bookshelfTextSizeCbz)
+                put("bookshelfTextSizeAll", d.bookshelfTextSizeAll)
+                put("bookshelfCardSize", d.bookshelfCardSize)
+                put("uiAccentColor", d.uiAccentColor)
+                put("readerRefreshRate", d.readerRefreshRate)
+                put("volumeKeyDebounceMs", d.volumeKeyDebounceMs)
+                put("overscrollThreshold", d.overscrollThreshold)
+                put("statsReadingTimeToday", d.statsReadingTimeToday)
+                put("statsReadingTimeYesterday", d.statsReadingTimeYesterday)
+                put("statsReadingTimeCumulative", d.statsReadingTimeCumulative)
+                put("statsLastActiveDay", d.statsLastActiveDay)
+                put("statsReadCharacters", d.statsReadCharacters)
+                put("rsvpFontSize", d.rsvpFontSize)
+                put("quickMenuTiles", d.quickMenuTiles)
+                put("quickMenuColumns", d.quickMenuColumns)
+                put("rsvpScreenOrientation", d.rsvpScreenOrientation)
+                put("countdownSeconds", d.countdownSeconds)
+                put("enableMusicControls", if (d.enableMusicControls) 1 else 0)
+                put("startupScreen", d.startupScreen)
+                put("widgetSortType", d.widgetSortType)
+                put("statsReadingTimeHistoryJson", d.statsReadingTimeHistoryJson)
+                put("quickMenuRows", d.quickMenuRows)
+                put("widgetPinFavorites", if (d.widgetPinFavorites) 1 else 0)
+                put("bookshelfPinFavorites", if (d.bookshelfPinFavorites) 1 else 0)
+                put("navTapScrollAmount", d.navTapScrollAmount)
+                put("navVolumeScrollAmount", d.navVolumeScrollAmount)
+                put("quickMenuPadding", d.quickMenuPadding)
+                put("readerTopMargin", d.readerTopMargin)
+                put("readerBottomMargin", d.readerBottomMargin)
+                put("epubEnableBlueLightFilter", if (d.epubEnableBlueLightFilter) 1 else 0)
+                put("epubBlueLightFilterOpacity", d.epubBlueLightFilterOpacity)
+                put("epubEnableNightEyeStrainMode", if (d.epubEnableNightEyeStrainMode) 1 else 0)
+                put("cbzEnableBlueLightFilter", if (d.cbzEnableBlueLightFilter) 1 else 0)
+                put("cbzBlueLightFilterOpacity", d.cbzBlueLightFilterOpacity)
+                put("cbzEnableNightEyeStrainMode", if (d.cbzEnableNightEyeStrainMode) 1 else 0)
+                put("enableDynamicColor", if (d.enableDynamicColor) 1 else 0)
+                put("isOledPureBlack", if (d.isOledPureBlack) 1 else 0)
+                put("bookshelfGridColumns", d.bookshelfGridColumns)
+                put("ttsSpeed", d.ttsSpeed)
+                put("ttsPitch", d.ttsPitch)
+                put("enableEdgeGestures", if (d.enableEdgeGestures) 1 else 0)
+                put("epubSpreadMode", d.epubSpreadMode)
+            }
+            db.insert("app_settings", SQLiteDatabase.CONFLICT_IGNORE, cv)
+        }
+
+        fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "tumugi_database"
@@ -260,19 +494,16 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
                     MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                     MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
-                    MIGRATION_18_19, MIGRATION_19_20
+                    MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        scope.launch(Dispatchers.IO) {
-                            INSTANCE?.appSettingsDao()?.insert(AppSettings())
-                        }
+                        insertDefaultSettingsSync(db)
                     }
                 })
                 .build()
-                INSTANCE = instance
-                instance
+                .also { INSTANCE = it }
             }
         }
     }

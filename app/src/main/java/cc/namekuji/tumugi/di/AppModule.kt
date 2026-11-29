@@ -15,13 +15,13 @@ import org.koin.dsl.module
 val appModule = module {
     single { CoroutineScope(SupervisorJob()) }
 
-    single { AppDatabase.getDatabase(androidContext(), get()) }
+    single { AppDatabase.getDatabase(androidContext()) }
 
     single { get<AppDatabase>().bookDao() }
     single { get<AppDatabase>().folderDao() }
     single { get<AppDatabase>().appSettingsDao() }
 
-    single { BookRepository(androidContext(), get(), get(), get()) }
+    single { BookRepository(androidContext(), get(), get(), get(), get()) }
 
     viewModel { BookshelfViewModel(get()) }
     viewModel { SettingsViewModel(get()) }

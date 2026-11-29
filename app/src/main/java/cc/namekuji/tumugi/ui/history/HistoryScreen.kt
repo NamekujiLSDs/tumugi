@@ -2,79 +2,80 @@ package cc.namekuji.tumugi.ui.history
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cc.namekuji.tumugi.data.Book
 import cc.namekuji.tumugi.data.ReadStatus
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfViewModel
 import cc.namekuji.tumugi.ui.theme.DynamicBookCover
-import cc.namekuji.tumugi.ui.theme.TumugiAmber
-import cc.namekuji.tumugi.ui.theme.TumugiDanger
-import cc.namekuji.tumugi.ui.theme.TumugiTextLight
-import cc.namekuji.tumugi.ui.theme.TumugiMuted
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val HISTORY_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm", Locale.JAPAN)
+private val HISTORY_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.JAPAN)
 
 /**
  * 読書履歴一覧画面
  *
  * 【設計意図】
- * - 日付別（今日、昨日、それ以前）にタイムライン形式で過去の読書履歴を表示。
- * - 各履歴行から直接読書を再開したり、個別履歴の消去が可能。
- * - 左上の戻る（←）ボタンで本棚へ直接戻れる構造。
+ * - 日付別（今日、昨日、M/d）で過去の読書履歴を表示し、各行から直接読書を再開できます。
+ * - 左上の戻るボタンで本棚へ戻れます。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
     viewModel: BookshelfViewModel,
-    onMenuClick: () -> Unit,
+    onBackClick: () -> Unit,
     onBookClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.bookshelfItems.collectAsState()
     var showClearDialog by remember { mutableStateOf(false) }
 
-    val historyBooks = remember(uiState.allBooks) {
-        uiState.allBooks.filter { it.lastReadAt > 0 }
-            .sortedByDescending { it.lastReadAt }
-            .distinctBy { it.id }
-    }
+    val historyBooks = uiState.recentBooks
 
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("履歴の全消去", fontWeight = FontWeight.Bold) },
-            text = { Text("すべての読書履歴を消去しますか？\n（書籍ファイル自体は削除されません）") },
+            title = { Text("読書履歴をすべて消去", fontWeight = FontWeight.Bold) },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text("書籍ファイルは残ります")
+                }
+            },
             confirmButton = {
                 Button(
                     onClick = {
-                        historyBooks.forEach { book ->
-                            viewModel.clearReadingHistory(book)
-                        }
+                        viewModel.clearAllReadingHistory()
                         showClearDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -82,7 +83,7 @@ fun HistoryScreen(
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
                 ) {
-                    Text("全消去する")
+                    Text("履歴を消去")
                 }
             },
             dismissButton = {
@@ -100,13 +101,13 @@ fun HistoryScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = "読書履歴",
+                            text = if (historyBooks.isEmpty()) "読書履歴" else "読書履歴 (${historyBooks.size}冊)",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleLarge
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onMenuClick) {
+                        IconButton(onClick = onBackClick) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "戻る",
@@ -127,7 +128,7 @@ fun HistoryScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "全消去",
+                                    text = "履歴を消去",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -150,23 +151,6 @@ fun HistoryScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "最近読んだ本 (${historyBooks.size}冊)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             if (historyBooks.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -176,7 +160,7 @@ fun HistoryScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
@@ -184,15 +168,13 @@ fun HistoryScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(48.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "読書履歴はありません",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 14.sp
-                        )
+                        OutlinedButton(onClick = onBackClick) {
+                            Text("本棚を開く")
+                        }
                     }
                 }
             } else {
+                Spacer(modifier = Modifier.height(10.dp))
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -200,17 +182,19 @@ fun HistoryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(historyBooks, key = { "history_${it.id}" }) { book ->
-                        val progressPercent = if (book.totalChapters > 0) {
-                            (book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() * 100).toInt()
-                        } else 0
-
-                        val timeFormatted = formatRelativeDate(book.lastReadAt)
+                    items(
+                        items = historyBooks,
+                        key = { "history_${it.id}" },
+                        contentType = { "history_item" }
+                    ) { book ->
+                        val progressPercent = book.progressPercent
+                        val timeFormatted = remember(book.lastReadAt) { formatRelativeDate(book.lastReadAt) }
                         val statusText = when (book.readStatus) {
                             ReadStatus.COMPLETED -> "読了"
-                            ReadStatus.READING -> if (progressPercent > 0) "$progressPercent% 続き" else "読書中"
+                            ReadStatus.READING -> if (progressPercent > 0) "$progressPercent%" else "読書中"
                             ReadStatus.UNREAD -> "未読"
                         }
+                        val isReadingWithProgress = book.readStatus == ReadStatus.READING && progressPercent > 0
 
                         Card(
                             onClick = { onBookClick(book.id) },
@@ -250,12 +234,18 @@ fun HistoryScreen(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = "$timeFormatted ・ $statusText",
+                                            text = timeFormatted,
                                             fontSize = 11.sp,
-                                            color = if (book.readStatus == ReadStatus.READING && progressPercent > 0) {
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = statusText,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isReadingWithProgress) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isReadingWithProgress) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,20 +281,14 @@ fun HistoryScreen(
 
 private fun formatRelativeDate(timestamp: Long): String {
     if (timestamp <= 0L) return ""
-    val now = Calendar.getInstance()
-    val date = Calendar.getInstance().apply { timeInMillis = timestamp }
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(timestamp).atZone(zone)
+    val date = dateTime.toLocalDate()
+    val today = LocalDate.now(zone)
 
-    val isToday = now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
-            now.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)
-
-    val isYesterday = now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
-            now.get(Calendar.DAY_OF_YEAR) - date.get(Calendar.DAY_OF_YEAR) == 1
-
-    val timeStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date(timestamp))
-
-    return when {
-        isToday -> "今日 $timeStr"
-        isYesterday -> "昨日 $timeStr"
-        else -> SimpleDateFormat("M/d HH:mm", Locale.JAPAN).format(Date(timestamp))
+    return when (date) {
+        today -> "今日 ${dateTime.format(HISTORY_TIME_FORMATTER)}"
+        today.minusDays(1) -> "昨日 ${dateTime.format(HISTORY_TIME_FORMATTER)}"
+        else -> dateTime.format(HISTORY_DATE_TIME_FORMATTER)
     }
 }

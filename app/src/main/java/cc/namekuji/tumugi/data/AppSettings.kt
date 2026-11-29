@@ -3,6 +3,7 @@ package cc.namekuji.tumugi.data
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import org.json.JSONArray
 
 enum class ThemeMode { LIGHT, DARK, SYSTEM, BLACK }
 enum class EpubDirection { VERTICAL, HORIZONTAL }
@@ -124,48 +125,73 @@ data class AppSettings(
 
 class SettingsConverters {
     @TypeConverter
-    fun toThemeMode(value: String) = ThemeMode.valueOf(value)
+    fun toThemeMode(value: String): ThemeMode =
+        runCatching { ThemeMode.valueOf(value) }.getOrDefault(ThemeMode.SYSTEM)
     @TypeConverter
     fun fromThemeMode(value: ThemeMode) = value.name
 
     @TypeConverter
-    fun toEpubDirection(value: String) = EpubDirection.valueOf(value)
+    fun toEpubDirection(value: String): EpubDirection =
+        runCatching { EpubDirection.valueOf(value) }.getOrDefault(EpubDirection.HORIZONTAL)
     @TypeConverter
     fun fromEpubDirection(value: EpubDirection) = value.name
 
     @TypeConverter
-    fun toCbzDirection(value: String) = CbzDirection.valueOf(value)
+    fun toCbzDirection(value: String): CbzDirection =
+        runCatching { CbzDirection.valueOf(value) }.getOrDefault(CbzDirection.LTR)
     @TypeConverter
     fun fromCbzDirection(value: CbzDirection) = value.name
 
     @TypeConverter
-    fun toNavAllowedInput(value: String) = NavAllowedInput.valueOf(value)
+    fun toNavAllowedInput(value: String): NavAllowedInput =
+        runCatching { NavAllowedInput.valueOf(value) }.getOrDefault(NavAllowedInput.BOTH)
     @TypeConverter
     fun fromNavAllowedInput(value: NavAllowedInput) = value.name
 
     @TypeConverter
-    fun toNavMode(value: String) = NavMode.valueOf(value)
+    fun toNavMode(value: String): NavMode =
+        runCatching { NavMode.valueOf(value) }.getOrDefault(NavMode.PAGINATED)
     @TypeConverter
     fun fromNavMode(value: NavMode) = value.name
 
     @TypeConverter
-    fun toAnimationType(value: String) = AnimationType.valueOf(value)
+    fun toAnimationType(value: String): AnimationType =
+        runCatching { AnimationType.valueOf(value) }.getOrDefault(AnimationType.SLIDE)
     @TypeConverter
     fun fromAnimationType(value: AnimationType) = value.name
 
     @TypeConverter
-    fun toBackgroundType(value: String) = BackgroundType.valueOf(value)
+    fun toBackgroundType(value: String): BackgroundType =
+        runCatching { BackgroundType.valueOf(value) }.getOrDefault(BackgroundType.COLOR)
     @TypeConverter
     fun fromBackgroundType(value: BackgroundType) = value.name
 
+    /**
+     * JSON配列としてシリアライズされたURIリストを復元する。
+     * 既存のカンマ区切り文字列も後方互換のため読み込む。
+     */
     @TypeConverter
     fun toList(value: String): List<String> {
-        if (value.isEmpty()) return emptyList()
-        return value.split(",")
+        if (value.isBlank()) return emptyList()
+        if (value.trimStart().startsWith("[")) {
+            return runCatching {
+                val arr = JSONArray(value)
+                buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i)
+                        if (item.isNotEmpty()) add(item)
+                    }
+                }
+            }.getOrElse { emptyList() }
+        }
+        return value.split(",").filter { it.isNotEmpty() }
     }
 
     @TypeConverter
     fun fromList(list: List<String>): String {
-        return list.joinToString(",")
+        if (list.isEmpty()) return ""
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        return arr.toString()
     }
 }

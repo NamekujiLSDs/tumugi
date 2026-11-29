@@ -1,68 +1,91 @@
 package cc.namekuji.tumugi
 
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import cc.namekuji.tumugi.data.AppSettings
 import cc.namekuji.tumugi.data.BookRepository
 import cc.namekuji.tumugi.data.ThemeMode
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfScreen
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfViewModel
+import cc.namekuji.tumugi.ui.history.HistoryScreen
 import cc.namekuji.tumugi.ui.reader.ReaderScreen
 import cc.namekuji.tumugi.ui.reader.ReaderViewModel
+import cc.namekuji.tumugi.ui.settings.SettingsCategory
 import cc.namekuji.tumugi.ui.settings.SettingsScreen
 import cc.namekuji.tumugi.ui.settings.SettingsViewModel
-import cc.namekuji.tumugi.ui.theme.TumugiAmber
-import cc.namekuji.tumugi.ui.theme.TumugiAmberWeak
 import cc.namekuji.tumugi.ui.theme.TumugiTheme
-import cc.namekuji.tumugi.ui.history.HistoryScreen
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Settings
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
     private val volumeKeyEventFlow = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    private val pendingWidgetBookId = MutableStateFlow<String?>(null)
     private var isReaderActive = false
     private var isVolumeKeyNavEnabled = false
     private var isAutoScrollActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        intent?.getStringExtra("bookId")?.let { pendingWidgetBookId.value = it }
 
         val repository: BookRepository = get()
         lifecycleScope.launch {
@@ -73,36 +96,72 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val repo: BookRepository = org.koin.compose.koinInject()
-            val settingsState = repo.appSettings.collectAsState(initial = null)
-            val settings = settingsState.value ?: AppSettings()
+            val repo: BookRepository = koinInject()
+            // 統計更新（10秒周期）による全体再コンポーズを抑止するため、統計カラムを除外して比較する
+            val uiSettingsFlow = remember(repo) {
+                repo.appSettings.distinctUntilChanged { old, new ->
+                    if (old == null || new == null) return@distinctUntilChanged old === new
+                    old.copy(
+                        statsReadingTimeToday = 0L,
+                        statsReadingTimeYesterday = 0L,
+                        statsReadingTimeCumulative = 0L,
+                        statsLastActiveDay = "",
+                        statsReadCharacters = 0L,
+                        statsReadingTimeHistoryJson = ""
+                    ) == new.copy(
+                        statsReadingTimeToday = 0L,
+                        statsReadingTimeYesterday = 0L,
+                        statsReadingTimeCumulative = 0L,
+                        statsLastActiveDay = "",
+                        statsReadCharacters = 0L,
+                        statsReadingTimeHistoryJson = ""
+                    )
+                }
+            }
+            val settings by uiSettingsFlow.collectAsState(initial = null)
+            val widgetBookId by pendingWidgetBookId.collectAsState()
 
+            if (settings == null) {
+                TumugiTheme {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                return@setContent
+            }
+
+            val loadedSettings = settings!!
             val activity = LocalContext.current as? Activity
-            LaunchedEffect(settings.screenRotationLock, settings.readerRefreshRate) {
+            LaunchedEffect(loadedSettings.screenRotationLock, loadedSettings.readerRefreshRate) {
                 activity?.let { act ->
-                    // 1. Apply Screen Orientation Lock
-                    val targetOrientation = when (settings.screenRotationLock) {
-                        1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                        else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    val targetOrientation = when (loadedSettings.screenRotationLock) {
+                        1 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        2 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                     if (act.requestedOrientation != targetOrientation) {
                         act.requestedOrientation = targetOrientation
                     }
 
-                    // 2. Apply Screen Refresh Rate (preferredDisplayModeId & min/max refresh rate)
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         val window = act.window
                         val params = window.attributes
-                        val modes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                            act.display?.supportedModes
+                        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            act.display
                         } else {
                             @Suppress("DEPRECATION")
-                            window.windowManager.defaultDisplay.supportedModes
+                            window.windowManager.defaultDisplay
                         }
-                        val targetMode = if (settings.readerRefreshRate > 0 && modes != null) {
-                            modes.firstOrNull { it.refreshRate.toInt() == settings.readerRefreshRate }
-                        } else null
+                        val currentMode = display?.mode
+                        val modes = display?.supportedModes
+                        val targetMode = if (loadedSettings.readerRefreshRate > 0 && modes != null) {
+                            modes.firstOrNull { mode ->
+                                mode.refreshRate.roundToInt() == loadedSettings.readerRefreshRate &&
+                                    (currentMode == null || (mode.physicalWidth == currentMode.physicalWidth && mode.physicalHeight == currentMode.physicalHeight))
+                            } ?: modes.firstOrNull { it.refreshRate.roundToInt() == loadedSettings.readerRefreshRate }
+                        } else {
+                            null
+                        }
 
                         val newModeId = targetMode?.modeId ?: 0
                         val targetFps = targetMode?.refreshRate ?: 0f
@@ -116,13 +175,17 @@ class MainActivity : ComponentActivity() {
                             params.preferredRefreshRate = targetFps
                             changed = true
                         }
-                        // Android 11+ (API 30+) / MIUI 144Hz support via LayoutParams min/max refresh rate
                         try {
                             val minField = params.javaClass.getField("preferredMinDisplayRefreshRate")
                             val maxField = params.javaClass.getField("preferredMaxDisplayRefreshRate")
-                            minField.setFloat(params, targetFps)
-                            maxField.setFloat(params, targetFps)
-                            changed = true
+                            if (minField.getFloat(params) != targetFps) {
+                                minField.setFloat(params, targetFps)
+                                changed = true
+                            }
+                            if (maxField.getFloat(params) != targetFps) {
+                                maxField.setFloat(params, targetFps)
+                                changed = true
+                            }
                         } catch (_: Exception) {}
 
                         if (changed) {
@@ -131,40 +194,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
-            val isAppDark = when (settings.themeMode) {
+
+            val isSystemDark = isSystemInDarkTheme()
+            val isAppDark = when (loadedSettings.themeMode) {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK, ThemeMode.BLACK -> true
                 ThemeMode.SYSTEM -> isSystemDark
             }
+            val isPureBlack = loadedSettings.themeMode == ThemeMode.BLACK || (isAppDark && loadedSettings.isOledPureBlack)
 
-            // 【設計意図】
-            // Activityフィールドの isReaderActive だけでなく、Compose の State として画面状態（リーダー表示中か否か）を
-            // 保持することで、リーダー画面への遷移および本棚・設定への復帰時に確実に LaunchedEffect が再実行され、
-            // ステータスバーの再表示・アイコン色復元が漏れなく動作するようにします。
             var isReaderActiveState by remember { mutableStateOf(false) }
 
             /**
-             * システムバー（ステータスバー・ナビゲーションバー）の表示および背景色・アイコン文字色の制御。
-             * 【設計意図】
-             * 本棚・設定・履歴などのメイン画面において、背景色とステータスバー文字が同化して見えなくなる問題を解消します。
-             * 端末（Android 14以前、Android 15+、Xiaomi/MIUI、Alldocube等）の仕様差異を吸収するため、
-             * isAppearanceLightStatusBars だけでなく window.statusBarColor / window.navigationBarColor も
-             * テーマ背景色と完全に同期させます。
-             * リーダー画面表示中（isReaderActiveState == true）は ReaderScreen 側で読書背景色（白/黒/セピア）に合わせた
-             * 動的制御を行うため、メイン側での上書きはスキップします。
+             * システムバーの表示・背景色・アイコン文字色を現在のテーマと同期する。
+             * リーダー画面表示中は ReaderScreen 側で読書背景色に合わせて制御する。
              */
-            LaunchedEffect(isReaderActiveState, isAppDark, settings.isOledPureBlack) {
+            LaunchedEffect(isReaderActiveState, isAppDark, isPureBlack) {
                 activity?.let { act ->
                     val window = act.window
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     if (!isReaderActiveState) {
-                        // メイン画面表示時は常にシステムバーを表示し、テーマに合わせた色・アイコン色を適用
                         controller.show(WindowInsetsCompat.Type.systemBars())
                         controller.isAppearanceLightStatusBars = !isAppDark
                         controller.isAppearanceLightNavigationBars = !isAppDark
                         val barColor = if (isAppDark) {
-                            if (settings.isOledPureBlack) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#121212")
+                            if (isPureBlack) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#121212")
                         } else {
                             android.graphics.Color.parseColor("#FBFBFC")
                         }
@@ -175,26 +229,35 @@ class MainActivity : ComponentActivity() {
             }
 
             TumugiTheme(
-                themeMode = settings.themeMode,
-                accentColorHex = settings.uiAccentColor,
-                enableDynamicColor = settings.enableDynamicColor,
-                isOledPureBlack = settings.isOledPureBlack
+                themeMode = loadedSettings.themeMode,
+                accentColorHex = loadedSettings.uiAccentColor,
+                enableDynamicColor = loadedSettings.enableDynamicColor,
+                isOledPureBlack = loadedSettings.isOledPureBlack
             ) {
-                val widgetBookId = remember { intent.getStringExtra("bookId") }
                 MainAppContainer(
+                    settings = loadedSettings,
                     volumeKeyEventFlow = volumeKeyEventFlow,
-                    initialBookId = widgetBookId,
+                    pendingBookId = widgetBookId,
+                    onConsumePendingBookId = { pendingWidgetBookId.value = null },
                     onReaderStateChanged = { active ->
-                        isReaderActive = active // Activityの物理キーイベント判定用
-                        isReaderActiveState = active // ComposeのRecomposition/LaunchedEffect再実行用
+                        isReaderActive = active
+                        isReaderActiveState = active
                     }
                 )
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("bookId")?.let { pendingWidgetBookId.value = it }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (isReaderActive && (isVolumeKeyNavEnabled || isAutoScrollActive) && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+        if (isReaderActive && (isVolumeKeyNavEnabled || isAutoScrollActive) &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
             volumeKeyEventFlow.tryEmit(keyCode)
             return true
         }
@@ -202,42 +265,34 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppContainer(
+    settings: AppSettings,
     volumeKeyEventFlow: MutableSharedFlow<Int>,
-    initialBookId: String?,
+    pendingBookId: String?,
+    onConsumePendingBookId: () -> Unit,
     onReaderStateChanged: (Boolean) -> Unit
 ) {
-    val repository: BookRepository = org.koin.compose.koinInject()
-    val settingsState = repository.appSettings.collectAsState(initial = null)
     val navController = rememberNavController()
-
-    val settings = settingsState.value
-    if (settings == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
     val dynamicStartDestination = if (settings.startupScreen == "HISTORY") "history" else "bookshelf"
 
-    // 現在のルートを監視
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route ?: ""
     val isReader = currentRoute.startsWith("reader/")
 
-    var hasAutoResumed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (initialBookId != null) {
+    var hasAutoResumed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(pendingBookId) {
+        if (pendingBookId != null) {
             hasAutoResumed = true
-            navController.navigate("reader/$initialBookId")
-            return@LaunchedEffect
-        }
-        if (!hasAutoResumed) {
+            onConsumePendingBookId()
+            navController.navigate("reader/$pendingBookId") {
+                launchSingleTop = true
+            }
+        } else if (!hasAutoResumed) {
             hasAutoResumed = true
             if (settings.startupScreen == "RESUME_LAST" && settings.lastReadBookId != null) {
-                navController.navigate("reader/${settings.lastReadBookId}")
+                navController.navigate("reader/${settings.lastReadBookId}") {
+                    launchSingleTop = true
+                }
             }
         }
     }
@@ -246,12 +301,9 @@ fun MainAppContainer(
         onReaderStateChanged(isReader)
     }
 
-    // 【設計意図】
-    // リーダー画面表示中（isReader == true）は、外側Scaffoldがステータスバー領域をパディングとして除外してしまうと、
-    // ステータスバー領域に外側Scaffoldの黒い背景色が取り残され、白/セピア読書時に黒帯＋黒アイコンで同化・不可視になります。
-    // そのため、isReader時は contentWindowInsets をゼロにしてリーダー画面自身に全画面（ステータスバー裏含む）描画を委ねます。
+    // リーダー画面表示中は外側 Scaffold の WindowInsets をゼロにし、ステータスバー裏まで描画させる
     Scaffold(
-        contentWindowInsets = if (isReader) androidx.compose.foundation.layout.WindowInsets(0.dp) else ScaffoldDefaults.contentWindowInsets,
+        contentWindowInsets = if (isReader) WindowInsets(0.dp) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (!isReader) {
                 NavigationBar(
@@ -264,13 +316,17 @@ fun MainAppContainer(
                         Triple("settings", "設定", Icons.Default.Settings)
                     )
                     screens.forEach { (route, label, icon) ->
-                        val selected = currentRoute == route
+                        val selected = if (route == "settings") {
+                            currentRoute.startsWith("settings")
+                        } else {
+                            currentRoute == route
+                        }
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                if (currentRoute != route) {
+                                if (!selected) {
                                     navController.navigate(route) {
-                                        popUpTo("bookshelf") {
+                                        popUpTo(navController.graph.findStartDestination().id) {
                                             saveState = false
                                         }
                                         launchSingleTop = true
@@ -295,19 +351,21 @@ fun MainAppContainer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(if (isReader) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
+                .padding(if (isReader) PaddingValues(0.dp) else innerPadding)
         ) {
             NavHost(navController = navController, startDestination = dynamicStartDestination) {
                 composable("bookshelf") {
                     val bookshelfViewModel: BookshelfViewModel = koinViewModel()
                     BookshelfScreen(
                         viewModel = bookshelfViewModel,
-                        onMenuClick = { },
                         onBookClick = { bookId ->
                             navController.navigate("reader/$bookId")
                         },
                         onNavigateToHistory = {
                             navController.navigate("history")
+                        },
+                        onNavigateToSync = {
+                            navController.navigate("settings?category=SYNC")
                         }
                     )
                 }
@@ -315,17 +373,42 @@ fun MainAppContainer(
                     val bookshelfViewModel: BookshelfViewModel = koinViewModel()
                     HistoryScreen(
                         viewModel = bookshelfViewModel,
-                        onMenuClick = { navController.popBackStack() },
+                        onBackClick = {
+                            if (!navController.popBackStack()) {
+                                navController.navigate("bookshelf") {
+                                    popUpTo("history") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
                         onBookClick = { bookId ->
                             navController.navigate("reader/$bookId")
                         }
                     )
                 }
-                composable("settings") {
+                composable(
+                    route = "settings?category={category}",
+                    arguments = listOf(
+                        navArgument("category") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) { backStackEntry ->
                     val settingsViewModel: SettingsViewModel = koinViewModel()
+                    val catArg = backStackEntry.arguments?.getString("category")
+                    val initialCategory = catArg?.let {
+                        runCatching { SettingsCategory.valueOf(it) }.getOrNull()
+                    }
                     SettingsScreen(
                         viewModel = settingsViewModel,
-                        onMenuClick = { }
+                        initialCategory = initialCategory,
+                        onBackClick = if (initialCategory != null) {
+                            { navController.popBackStack() }
+                        } else {
+                            null
+                        }
                     )
                 }
                 composable("reader/{bookId}") { backStackEntry ->

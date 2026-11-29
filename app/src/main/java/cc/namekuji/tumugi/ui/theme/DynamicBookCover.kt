@@ -4,12 +4,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -24,19 +28,25 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import java.io.File
+
+private val COVER_GRADIENTS = listOf(
+    CoverGrad1Start to CoverGrad1End,
+    CoverGrad2Start to CoverGrad2End,
+    CoverGrad3Start to CoverGrad3End,
+    CoverGrad4Start to CoverGrad4End,
+    CoverGrad5Start to CoverGrad5End,
+    CoverGrad6Start to CoverGrad6End
+)
 
 /**
  * 書籍カバー画像（または動的生成カバー）を描画するコンポーネント。
  *
  * 【設計意図と仕様】
- * 1. 実カバー画像が存在する場合:
- *    - CoilのAsyncImageを用いて指定された角丸でクロップ描画します。
- * 2. カバー画像が存在しない・抽出できなかった場合（フォールバック）:
- *    - 単色ベタ塗りや安っぽいプレースホルダーを避け、作品タイトルのハッシュ値に応じた
- *      上品で深みのあるダークニュアンスグラデーション（6パターン）を自動選定します。
- *    - タイトル先頭の記号（【「『など）を除いた最初の有効文字を抽出し、ソフトライトジンク（#A1A1AA）で左下に配置。
- *    - 背景から浮きすぎないよう、外周に繊細な1dpのアウトラインボーダーを適用して引き締めています。
+ * - 実画像パスが指定された場合は Coil で非同期ロードし、メインスレッドでの File.exists() I/O を回避します。
+ * - 画像未指定または読み込み失敗時は、タイトルハッシュ値に応じたダークニュアンスグラデーションと
+ *   代表文字（#A1A1AA）＋ 1dp アウトラインボーダーでフォールバック描画します。
  */
 @Composable
 fun DynamicBookCover(
@@ -46,46 +56,50 @@ fun DynamicBookCover(
     cornerRadius: Dp = 6.dp,
     fontSize: TextUnit = 14.sp
 ) {
-    if (coverImagePath != null && File(coverImagePath).exists()) {
-        // 実画像ファイルが存在する場合は画像を優先表示
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    var imageFailed by remember(coverImagePath) { mutableStateOf(false) }
+
+    if (!coverImagePath.isNullOrBlank() && !imageFailed) {
+        val context = LocalContext.current
+        val request = remember(coverImagePath, context) {
+            ImageRequest.Builder(context)
+                .data(File(coverImagePath))
+                .crossfade(true)
+                .build()
+        }
         AsyncImage(
-            model = File(coverImagePath),
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = modifier.clip(RoundedCornerShape(cornerRadius))
+            onError = { imageFailed = true },
+            modifier = modifier.clip(shape)
         )
     } else {
-        // 画像がない場合はタイトルハッシュ値から落ち着いたトーンのグラデーションペアを決定
-        val hash = title.hashCode().let { if (it < 0) -it else it }
-        val (startColor, endColor) = when (hash % 6) {
-            0 -> CoverGrad1Start to CoverGrad1End
-            1 -> CoverGrad2Start to CoverGrad2End
-            2 -> CoverGrad3Start to CoverGrad3End
-            3 -> CoverGrad4Start to CoverGrad4End
-            4 -> CoverGrad5Start to CoverGrad5End
-            else -> CoverGrad6Start to CoverGrad6End
+        val gradientBrush = remember(title) {
+            val idx = Math.floorMod(title.hashCode(), COVER_GRADIENTS.size)
+            val (startColor, endColor) = COVER_GRADIENTS[idx]
+            Brush.linearGradient(
+                colors = listOf(startColor, endColor),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
         }
-        
-        // 記号類を除外して識別性の高い代表文字（イニシャル）を抽出
-        val cleanTitle = title.trim()
-        val initialChar = cleanTitle.firstOrNull { char ->
-            !char.isWhitespace() && char !in "【「『（([<"
-        } ?: cleanTitle.firstOrNull() ?: 'T'
+
+        val initialChar = remember(title) {
+            val cleanTitle = title.trim()
+            cleanTitle.firstOrNull { char ->
+                !char.isWhitespace() && char !in "【「『（([<"
+            } ?: cleanTitle.firstOrNull() ?: 'T'
+        }
 
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(cornerRadius))
+                .clip(shape)
                 .border(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                    RoundedCornerShape(cornerRadius)
+                    shape
                 )
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(startColor, endColor),
-                        start = Offset.Zero,
-                        end = Offset.Infinite
-                    )
-                )
+                .background(gradientBrush)
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             contentAlignment = Alignment.BottomStart
         ) {

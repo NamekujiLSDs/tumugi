@@ -6,42 +6,47 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import cc.namekuji.tumugi.MainActivity
 import cc.namekuji.tumugi.R
 import cc.namekuji.tumugi.data.AppDatabase
+import cc.namekuji.tumugi.data.AppSettings
 import cc.namekuji.tumugi.data.Book
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
 
 class TumugiWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
         val pendingResult = goAsync()
-        val dbScope = CoroutineScope(Dispatchers.IO)
+        val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         dbScope.launch {
             try {
-                val db = AppDatabase.getDatabase(context, this)
+                val db = AppDatabase.getDatabase(context)
                 val settings = db.appSettingsDao().getSettingsDirect()
                 val allBooks = db.bookDao().getAllBooksDirect()
 
                 for (appWidgetId in appWidgetIds) {
                     val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
                     val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-                    // Height >= 100dp corresponds to 2 or more rows
                     val isMultiBook = minHeight >= 100
-
                     updateAppWidget(context, appWidgetManager, appWidgetId, allBooks, settings, isMultiBook)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
                 pendingResult.finish()
+                dbScope.cancel()
             }
         }
     }
@@ -50,25 +55,49 @@ class TumugiWidgetProvider : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: android.os.Bundle
+        newOptions: Bundle
     ) {
         val pendingResult = goAsync()
-        val dbScope = CoroutineScope(Dispatchers.IO)
+        val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         dbScope.launch {
             try {
-                val db = AppDatabase.getDatabase(context, this)
+                val db = AppDatabase.getDatabase(context)
                 val settings = db.appSettingsDao().getSettingsDirect()
-                val allBooks = db.bookDao().getAllBooksDirect()
-
                 val minHeight = newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
                 val isMultiBook = minHeight >= 100
-
-                updateAppWidget(context, appWidgetManager, appWidgetId, allBooks, settings, isMultiBook)
+                val books = if (isMultiBook) {
+                    db.bookDao().getAllBooksDirect()
+                } else {
+                    val lastId = settings?.lastReadBookId
+                    if (lastId != null) listOfNotNull(db.bookDao().getBookById(lastId)) else emptyList()
+                }
+                updateAppWidget(context, appWidgetManager, appWidgetId, books, settings, isMultiBook)
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
                 pendingResult.finish()
+                dbScope.cancel()
             }
+        }
+    }
+
+    private fun decodeSampledCover(coverFile: File, reqWidth: Int, reqHeight: Int): Bitmap? {
+        if (!coverFile.exists() || coverFile.length() == 0L) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(coverFile.absolutePath, bounds)
+            var inSampleSize = 1
+            if (bounds.outHeight > reqHeight || bounds.outWidth > reqWidth) {
+                val halfHeight = bounds.outHeight / 2
+                val halfWidth = bounds.outWidth / 2
+                while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+                    inSampleSize *= 2
+                }
+            }
+            val opts = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+            BitmapFactory.decodeFile(coverFile.absolutePath, opts)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -77,24 +106,21 @@ class TumugiWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
         allBooks: List<Book>,
-        settings: cc.namekuji.tumugi.data.AppSettings?,
+        settings: AppSettings?,
         isMultiBook: Boolean
     ) {
         val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
         if (isMultiBook) {
-            // Display Multi-Book List
             views.setViewVisibility(R.id.widget_single_container, View.GONE)
             views.setViewVisibility(R.id.widget_list_container, View.VISIBLE)
 
-            // Sort books based on settings
             val sortedList = when (settings?.widgetSortType ?: 0) {
                 1 -> allBooks.sortedBy { it.title }
-                2 -> allBooks.sortedByDescending { if (it.totalChapters > 0) it.currentChapterIndex.toFloat() / it.totalChapters else 0f }
+                2 -> allBooks.sortedByDescending { it.progressFraction }
                 else -> allBooks.sortedByDescending { it.lastReadAt }
             }
 
-            // Pin favorites to top of widget if enabled
             val finalBooks = if (settings?.widgetPinFavorites == true) {
                 val (favs, others) = sortedList.partition { it.isFavorite }
                 favs + others
@@ -115,31 +141,18 @@ class TumugiWidgetProvider : AppWidgetProvider() {
                     if (i < 2) views.setViewVisibility(dividerIds[i], View.VISIBLE)
 
                     views.setTextViewText(titleIds[i], book.title)
-                    val progressPercent = if (book.totalChapters > 0) {
-                        (book.currentChapterIndex * 100) / book.totalChapters
-                    } else 0
-                    views.setTextViewText(progressIds[i], "進捗: $progressPercent%")
+                    views.setTextViewText(progressIds[i], "${book.progressPercent}%")
 
-                    // Load cover bitmap
-                    val coverPath = File(context.filesDir, "covers/${book.id}.jpg")
-                    if (coverPath.exists() && coverPath.length() > 0) {
-                        try {
-                            val bitmap = BitmapFactory.decodeFile(coverPath.absolutePath)
-                            if (bitmap != null) {
-                                views.setImageViewBitmap(coverIds[i], bitmap)
-                            } else {
-                                views.setImageViewResource(coverIds[i], R.drawable.app_icon)
-                            }
-                        } catch (e: Exception) {
-                            views.setImageViewResource(coverIds[i], R.drawable.app_icon)
-                        }
+                    val coverFile = book.coverImagePath?.let { File(it) } ?: File(context.filesDir, "covers/${book.id}.jpg")
+                    val bitmap = decodeSampledCover(coverFile, 96, 144)
+                    if (bitmap != null) {
+                        views.setImageViewBitmap(coverIds[i], bitmap)
                     } else {
                         views.setImageViewResource(coverIds[i], R.drawable.app_icon)
                     }
 
-                    // Set unique intent for this specific book row
                     val intent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                         data = Uri.parse("tumugi://book/${book.id}")
                         putExtra("bookId", book.id)
                     }
@@ -154,7 +167,6 @@ class TumugiWidgetProvider : AppWidgetProvider() {
                 }
             }
         } else {
-            // Display Single Book (Last Read)
             views.setViewVisibility(R.id.widget_single_container, View.VISIBLE)
             views.setViewVisibility(R.id.widget_list_container, View.GONE)
 
@@ -163,29 +175,18 @@ class TumugiWidgetProvider : AppWidgetProvider() {
 
             if (lastBook != null) {
                 views.setTextViewText(R.id.widget_title, lastBook.title)
-                val progressPercent = if (lastBook.totalChapters > 0) {
-                    (lastBook.currentChapterIndex * 100) / lastBook.totalChapters
-                } else 0
-                views.setTextViewText(R.id.widget_progress, "進捗: $progressPercent%")
+                views.setTextViewText(R.id.widget_progress, "${lastBook.progressPercent}%")
 
-                val coverPath = File(context.filesDir, "covers/${lastBook.id}.jpg")
-                if (coverPath.exists() && coverPath.length() > 0) {
-                    try {
-                        val bitmap = BitmapFactory.decodeFile(coverPath.absolutePath)
-                        if (bitmap != null) {
-                            views.setImageViewBitmap(R.id.widget_cover, bitmap)
-                        } else {
-                            views.setImageViewResource(R.id.widget_cover, R.drawable.app_icon)
-                        }
-                    } catch (e: Exception) {
-                        views.setImageViewResource(R.id.widget_cover, R.drawable.app_icon)
-                    }
+                val coverFile = lastBook.coverImagePath?.let { File(it) } ?: File(context.filesDir, "covers/${lastBook.id}.jpg")
+                val bitmap = decodeSampledCover(coverFile, 144, 216)
+                if (bitmap != null) {
+                    views.setImageViewBitmap(R.id.widget_cover, bitmap)
                 } else {
                     views.setImageViewResource(R.id.widget_cover, R.drawable.app_icon)
                 }
 
                 val intent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                     data = Uri.parse("tumugi://book/${lastBook.id}")
                     putExtra("bookId", lastBook.id)
                 }
@@ -195,12 +196,12 @@ class TumugiWidgetProvider : AppWidgetProvider() {
                 )
                 views.setOnClickPendingIntent(R.id.widget_container, pendingIntent)
             } else {
-                views.setTextViewText(R.id.widget_title, "書籍未読書")
-                views.setTextViewText(R.id.widget_progress, "紡 をタップして本を開く")
+                views.setTextViewText(R.id.widget_title, "履歴なし")
+                views.setTextViewText(R.id.widget_progress, "本棚を開く")
                 views.setImageViewResource(R.id.widget_cover, R.drawable.app_icon)
 
                 val intent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
                 val pendingIntent = PendingIntent.getActivity(
                     context, 0, intent,
@@ -215,13 +216,14 @@ class TumugiWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun triggerUpdate(context: Context) {
-            val intent = Intent(context, TumugiWidgetProvider::class.java).apply {
-                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-            }
             val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(
                 ComponentName(context, TumugiWidgetProvider::class.java)
             )
-            intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            if (ids.isEmpty()) return
+            val intent = Intent(context, TumugiWidgetProvider::class.java).apply {
+                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            }
             context.sendBroadcast(intent)
         }
     }

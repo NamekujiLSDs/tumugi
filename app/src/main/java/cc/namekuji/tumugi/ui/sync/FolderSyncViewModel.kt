@@ -8,9 +8,17 @@ import cc.namekuji.tumugi.data.BookRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+sealed interface SyncStatusUi {
+    data object Idle : SyncStatusUi
+    data class Running(val isRescan: Boolean) : SyncStatusUi
+    data class Completed(val count: Int, val isRescan: Boolean) : SyncStatusUi
+    data class Error(val isRescan: Boolean, val detail: String?) : SyncStatusUi
+}
 
 class FolderSyncViewModel(private val repository: BookRepository) : ViewModel() {
 
@@ -18,56 +26,61 @@ class FolderSyncViewModel(private val repository: BookRepository) : ViewModel() 
         .map { it ?: AppSettings() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
 
-    val isScanning = MutableStateFlow(false)
-    val scanResult = MutableStateFlow<String?>(null)
+    val isScanning: StateFlow<Boolean> = repository.isScanning
     val scanProgress: StateFlow<String?> = repository.scanProgress
+
+    private val _syncStatus = MutableStateFlow<SyncStatusUi>(SyncStatusUi.Idle)
+    val syncStatus: StateFlow<SyncStatusUi> = _syncStatus.asStateFlow()
 
     fun addSourceFolder(uri: Uri) {
         viewModelScope.launch {
-            val settings = repository.getAppSettingsDirect() ?: AppSettings()
-            val currentUris = settings.bookSourceFolderUris.toMutableList()
             val uriStr = uri.toString()
-            if (!currentUris.contains(uriStr)) {
-                currentUris.add(uriStr)
-                repository.updateAppSettings(settings.copy(bookSourceFolderUris = currentUris))
+            repository.mutateAppSettings { current ->
+                if (current.bookSourceFolderUris.contains(uriStr)) {
+                    current
+                } else {
+                    current.copy(bookSourceFolderUris = current.bookSourceFolderUris + uriStr)
+                }
             }
         }
     }
 
     fun removeSourceFolder(uriStr: String) {
         viewModelScope.launch {
-            val settings = repository.getAppSettingsDirect() ?: AppSettings()
-            val currentUris = settings.bookSourceFolderUris.toMutableList()
-            if (currentUris.remove(uriStr)) {
-                repository.updateAppSettings(settings.copy(bookSourceFolderUris = currentUris))
+            repository.mutateAppSettings { current ->
+                current.copy(bookSourceFolderUris = current.bookSourceFolderUris - uriStr)
             }
         }
     }
 
     fun startScan() {
+        if (isScanning.value) return
         viewModelScope.launch {
-            isScanning.value = true
-            scanResult.value = "スキャン中..."
-            val result = repository.scanFolders()
-            isScanning.value = false
-            result.onSuccess { count ->
-                scanResult.value = "スキャンが完了しました！\n新規追加・フォルダ階層更新: ${count}冊"
-            }.onFailure { exception ->
-                scanResult.value = "エラーが発生しました: ${exception.localizedMessage}"
+            _syncStatus.value = SyncStatusUi.Running(isRescan = false)
+            try {
+                val result = repository.scanFolders()
+                _syncStatus.value = result.fold(
+                    onSuccess = { count -> SyncStatusUi.Completed(count, isRescan = false) },
+                    onFailure = { e -> SyncStatusUi.Error(isRescan = false, detail = e.localizedMessage) }
+                )
+            } catch (e: Exception) {
+                _syncStatus.value = SyncStatusUi.Error(isRescan = false, detail = e.localizedMessage)
             }
         }
     }
 
     fun startReScanFromScratch() {
+        if (isScanning.value) return
         viewModelScope.launch {
-            isScanning.value = true
-            scanResult.value = "過去データを初期化し、フル再スキャン中..."
-            val result = repository.reScanFromScratch()
-            isScanning.value = false
-            result.onSuccess { count ->
-                scanResult.value = "再スキャンが完了しました！\n新規追加・フォルダ階層更新: ${count}冊"
-            }.onFailure { exception ->
-                scanResult.value = "エラーが発生しました: ${exception.localizedMessage}"
+            _syncStatus.value = SyncStatusUi.Running(isRescan = true)
+            try {
+                val result = repository.reScanFromScratch()
+                _syncStatus.value = result.fold(
+                    onSuccess = { count -> SyncStatusUi.Completed(count, isRescan = true) },
+                    onFailure = { e -> SyncStatusUi.Error(isRescan = true, detail = e.localizedMessage) }
+                )
+            } catch (e: Exception) {
+                _syncStatus.value = SyncStatusUi.Error(isRescan = true, detail = e.localizedMessage)
             }
         }
     }

@@ -1,6 +1,8 @@
 package cc.namekuji.tumugi
 
 import cc.namekuji.tumugi.data.*
+import cc.namekuji.tumugi.model.CbzParser
+import cc.namekuji.tumugi.model.EpubParser
 import cc.namekuji.tumugi.ui.theme.isColorLight
 import cc.namekuji.tumugi.util.BackupData
 import com.google.gson.GsonBuilder
@@ -28,6 +30,11 @@ class ParserAndBackupTest {
         assertEquals(0.8f, book.getChapterProgress(1) ?: 0f, 0.001f)
         assertEquals(0.5f, book.getChapterProgress(2) ?: 0f, 0.001f)
         assertNull(book.getChapterProgress(3))
+
+        val sciBook = book.copy(chapterProgressJson = """{ "0" : 1.2E-4 , "1" : 0.75 }""")
+        assertEquals(0.00012f, sciBook.getChapterProgress(0) ?: 0f, 0.00001f)
+        assertEquals(0.75f, sciBook.getChapterProgress(1) ?: 0f, 0.001f)
+        assertNull(book.copy(chapterProgressJson = "invalid json").getChapterProgress(0))
     }
 
     @Test
@@ -216,6 +223,59 @@ class ParserAndBackupTest {
         // 明るいセピア背景 -> 黒アイコン (isColorLight == true)
         val sepiaColor = androidx.compose.ui.graphics.Color(0xFFFBF0D9)
         assertTrue(isColorLight(sepiaColor))
+    }
+
+    @Test
+    fun testBookProgressFractionAndPercent() {
+        val zeroBook = Book(
+            id = "b0", folderId = null, title = "Empty", author = "A",
+            filePath = "/a.epub", formatType = BookFormat.EPUB,
+            totalChapters = 0, currentChapterIndex = 5, readStatus = ReadStatus.READING
+        )
+        assertEquals(0f, zeroBook.progressFraction, 0.0001f)
+        assertEquals(0, zeroBook.progressPercent)
+
+        val completedBook = zeroBook.copy(totalChapters = 10, currentChapterIndex = 9, readStatus = ReadStatus.COMPLETED)
+        assertEquals(1f, completedBook.progressFraction, 0.0001f)
+        assertEquals(100, completedBook.progressPercent)
+
+        val clampedBook = zeroBook.copy(totalChapters = 10, currentChapterIndex = 20, readStatus = ReadStatus.READING)
+        assertEquals(1f, clampedBook.progressFraction, 0.0001f)
+        assertEquals(100, clampedBook.progressPercent)
+    }
+
+    @Test
+    fun testCbzNaturalSortAndVirtualPath() {
+        val names = listOf("page10.jpg", "page2.jpg", "page1.jpg", "page02.jpg")
+        val sorted = names.sortedWith { a, b -> CbzParser.naturalCompare(a, b) }
+        assertEquals(listOf("page1.jpg", "page2.jpg", "page02.jpg", "page10.jpg"), sorted)
+
+        val parsed = CbzParser.parseVirtualPath("cbzip:///data/user/0/book.cbz/images/001.png")
+        assertNotNull(parsed)
+        assertEquals("/data/user/0/book.cbz", parsed?.first)
+        assertEquals("images/001.png", parsed?.second)
+
+        // 末尾が .cbz で終わる不正パスで StringIndexOutOfBoundsException を起こさないこと
+        assertNull(CbzParser.parseVirtualPath("cbzip:///data/user/0/book.cbz"))
+    }
+
+    @Test
+    fun testEpubPathNormalization() {
+        assertEquals("OEBPS/text/ch1.xhtml", EpubParser.normalizeRelativePath("OEBPS/toc/", "../text/ch1.xhtml#sec1"))
+        assertEquals("../outside.xhtml", EpubParser.normalizeRelativePath("OEBPS/", "../../outside.xhtml"))
+    }
+
+    @Test
+    fun testSafeEnumConvertersAndLegacyListFallback() {
+        val conv = Converters()
+        assertEquals(BookFormat.EPUB, conv.toBookFormat("UNKNOWN_FORMAT"))
+        assertEquals(ReadStatus.UNREAD, conv.toReadStatus("UNKNOWN_STATUS"))
+
+        val sConv = SettingsConverters()
+        assertEquals(ThemeMode.SYSTEM, sConv.toThemeMode("INVALID_THEME"))
+        assertEquals(EpubDirection.HORIZONTAL, sConv.toEpubDirection("INVALID"))
+        assertEquals(listOf("uri1", "uri2"), sConv.toList("uri1,uri2"))
+        assertEquals(emptyList<String>(), sConv.toList(""))
     }
 }
 

@@ -1,6 +1,5 @@
 package cc.namekuji.tumugi.ui.theme
 
-import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,14 +11,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import cc.namekuji.tumugi.data.ThemeMode
 
 val SoftShapes = Shapes(
@@ -30,23 +26,19 @@ val SoftShapes = Shapes(
     extraLarge = RoundedCornerShape(12.dp)
 )
 
-fun isColorLight(color: Color): Boolean {
-    val r = color.red
-    val g = color.green
-    val b = color.blue
-    val luminance = 0.2126f * r + 0.7152f * g + 0.0722f * b
-    return luminance > 0.5f
-}
+fun isColorLight(color: Color): Boolean = color.luminance() > 0.5f
 
 fun getCustomColorScheme(accentColorHex: String, isDark: Boolean, isBlack: Boolean): ColorScheme {
     val defaultAccentHex = if (isDark) "#3B82F6" else "#2563EB"
-    val resolvedAccent = if (accentColorHex.isBlank() || accentColorHex == "#000000" && !isDark) {
+    val resolvedAccent = if (accentColorHex.isBlank() || accentColorHex.equals("#000000", ignoreCase = true)) {
         defaultAccentHex
-    } else accentColorHex
+    } else {
+        accentColorHex
+    }
 
     val primaryColor = try {
         Color(android.graphics.Color.parseColor(resolvedAccent))
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         if (isDark) ModernBlue else Color(0xFF2563EB)
     }
 
@@ -136,36 +128,36 @@ fun TumugiTheme(
     val isSystemDark = isSystemInDarkTheme()
     val isDark = when (themeMode) {
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.BLACK -> true
+        ThemeMode.DARK, ThemeMode.BLACK -> true
         ThemeMode.SYSTEM -> isSystemDark
     }
     val isBlack = themeMode == ThemeMode.BLACK || (isDark && isOledPureBlack)
 
-    val colorScheme = when {
-        enableDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+    val colorScheme = remember(enableDynamicColor, isDark, isBlack, accentColorHex, context) {
+        if (enableDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (isDark) {
-                val dynamic = dynamicDarkColorScheme(context)
+                val dynamic = dynamicDarkColorScheme(context).copy(
+                    error = ModernDangerDark,
+                    onError = Color(0xFF450A0A),
+                    errorContainer = ModernDangerContainerDark,
+                    onErrorContainer = ModernDangerOnContainerDark
+                )
                 if (isBlack) {
                     dynamic.copy(
                         background = Color.Black,
                         surface = Color(0xFF09090B),
                         surfaceVariant = Color(0xFF131315)
                     )
-                } else dynamic
+                } else {
+                    dynamic
+                }
             } else {
                 dynamicLightColorScheme(context)
             }
+        } else {
+            getCustomColorScheme(accentColorHex, isDark, isBlack)
         }
-        else -> getCustomColorScheme(accentColorHex, isDark, isBlack)
     }
-
-    // 【設計意図】
-    // ステータスバーおよびナビゲーションバーの表示・背景色・アイコン文字色（isAppearanceLightStatusBars）は、
-    // リーダー画面（背景色に応じた動的判定）やメイン画面（テーマモード判定）において画面状態と同期して制御します。
-    // Theme.ktのSideEffectで無条件に上書きすると、画面遷移や再描画時にリーダー画面の設定が破壊されて
-    // 背景と文字色が同化する原因となるため、ここではシステムバー制御を行わずMainActivityおよび各画面に委ねます。
-
 
     MaterialTheme(
         colorScheme = colorScheme,

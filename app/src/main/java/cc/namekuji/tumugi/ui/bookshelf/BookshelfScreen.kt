@@ -1,83 +1,88 @@
 package cc.namekuji.tumugi.ui.bookshelf
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontFamily
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.GridView
-import cc.namekuji.tumugi.data.AppSettings
-import cc.namekuji.tumugi.ui.settings.DropdownSettingRow
-import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cc.namekuji.tumugi.data.AppSettings
 import cc.namekuji.tumugi.data.Book
 import cc.namekuji.tumugi.data.BookFormat
 import cc.namekuji.tumugi.data.Folder
 import cc.namekuji.tumugi.data.ReadStatus
+import cc.namekuji.tumugi.ui.settings.DropdownSettingRow
 import cc.namekuji.tumugi.ui.theme.DynamicBookCover
-import cc.namekuji.tumugi.ui.theme.TumugiAmber
-import cc.namekuji.tumugi.ui.theme.TumugiAmberWeak
-import cc.namekuji.tumugi.ui.theme.TumugiDanger
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val BOOK_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.JAPAN)
+
+private val ENCODING_OPTIONS = listOf(
+    "" to "自動検出",
+    "UTF-8" to "UTF-8",
+    "Shift_JIS" to "Shift_JIS",
+    "EUC-JP" to "EUC-JP",
+    "UTF-16" to "UTF-16"
+)
 
 /**
  * 本棚メイン画面（PocketBook風モダンデザイン）
  *
  * 【設計意図と構成】
- * 1. 上部ヒーローカード（最後に読んだ本）:
- *    - 読書再開を最もスムーズに行えるよう、直近の閲覧書籍を大きく表示。
- *    - 右上の「履歴 ⟩」リンクから全読書履歴画面へ直接遷移可能。
- * 2. 本棚セクション:
- *    - お気に入り書籍が上部に優先ピン留めされるスマートソート。
- *    - フォルダによる階層管理、グリッド表示 / リスト表示のシームレス切り替えに対応。
- * 3. クリーンなアプリバー:
- *    - 不要なハンバーガーメニューを排し、同期ボタン・表示切替・フィルタ・フォルダ追加の操作を集約。
+ * - 上部ヒーローカード（最後に読んだ本）から直近の読書へ復帰し、「履歴」リンクで読書履歴画面へ遷移します。
+ * - お気に入り書籍を上部にピン留めし、フォルダ階層・グリッド/リスト表示の切り替えに対応します。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookshelfScreen(
     viewModel: BookshelfViewModel,
-    onMenuClick: () -> Unit,
     onBookClick: (String) -> Unit,
     onNavigateToHistory: () -> Unit = {},
+    onNavigateToSync: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.bookshelfItems.collectAsState()
-    val settings by viewModel.appSettings.collectAsState(initial = AppSettings())
+    val settings by viewModel.appSettings.collectAsState()
     val currentFolderId by viewModel.currentFolderId.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
 
@@ -85,16 +90,20 @@ fun BookshelfScreen(
     var folderNameInput by remember { mutableStateOf("") }
     var showFilterDialog by remember { mutableStateOf(false) }
 
-    // 読書履歴ダイアログ用（長押しで表示）
-    var historyDialogBook by remember { mutableStateOf<Book?>(null) }
+    var historyDialogBookId by remember { mutableStateOf<String?>(null) }
     var bookToDelete by remember { mutableStateOf<Book?>(null) }
 
-    LaunchedEffect(Unit) {
-        viewModel.syncLibrary()
+    val currentFolder = remember(currentFolderId, uiState.allFolders) {
+        currentFolderId?.let { id -> uiState.allFolders.find { it.id == id } }
+    }
+    val hasMixedFormats = remember(uiState.allBooks) {
+        val hasEpub = uiState.allBooks.any { it.formatType == BookFormat.EPUB }
+        val hasCbz = uiState.allBooks.any { it.formatType == BookFormat.CBZ }
+        hasEpub && hasCbz
     }
 
     BackHandler(enabled = currentFolderId != null) {
-        viewModel.selectFolder(null)
+        viewModel.navigateUp()
     }
 
     Scaffold(
@@ -104,14 +113,16 @@ fun BookshelfScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = if (currentFolderId == null) "紡" else "フォルダ内",
+                            text = if (currentFolderId == null) "紡" else (currentFolder?.name ?: "フォルダ"),
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
                         if (currentFolderId != null) {
-                            IconButton(onClick = { viewModel.selectFolder(null) }) {
+                            IconButton(onClick = { viewModel.navigateUp() }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "戻る",
@@ -121,7 +132,6 @@ fun BookshelfScreen(
                         }
                     },
                     actions = {
-                        // フォルダ同期ボタン
                         IconButton(
                             onClick = { viewModel.syncLibrary() },
                             enabled = !isSyncing
@@ -140,32 +150,31 @@ fun BookshelfScreen(
                                 )
                             }
                         }
-                        // 表示切り替えボタン (GRID / LIST)
                         IconButton(onClick = {
-                            val currentType = settings.bookshelfViewTypeAll
-                            val newType = if (currentType == "GRID") "LIST" else "GRID"
-                            viewModel.updateSettings(settings.copy(bookshelfViewTypeAll = newType))
+                            viewModel.updateSettings { cur ->
+                                val newType = if (cur.bookshelfViewTypeAll == "GRID") "LIST" else "GRID"
+                                cur.copy(bookshelfViewTypeAll = newType)
+                            }
                         }) {
-                            val currentType = settings.bookshelfViewTypeAll
+                            val isGrid = settings.bookshelfViewTypeAll == "GRID"
                             Icon(
-                                imageVector = if (currentType == "GRID") Icons.AutoMirrored.Filled.List else Icons.Default.GridView,
-                                contentDescription = "表示切り替え",
+                                imageVector = if (isGrid) Icons.AutoMirrored.Filled.List else Icons.Default.GridView,
+                                contentDescription = if (isGrid) "リスト表示に切替" else "グリッド表示に切替",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = { showFilterDialog = true }) {
-                            Icon(imageVector = Icons.Default.FilterList, contentDescription = "ソート・フィルタ", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                imageVector = Icons.Default.FilterList,
+                                contentDescription = "ソート・フィルタ",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                         IconButton(onClick = { showCreateFolderDialog = true }) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = "フォルダ作成", tint = MaterialTheme.colorScheme.primary)
-                        }
-
-                        if (showFilterDialog) {
-                            BookshelfFilterSortDialog(
-                                settings = settings,
-                                uiState = uiState,
-                                viewModel = viewModel,
-                                onDismiss = { showFilterDialog = false }
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "フォルダ作成",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     },
@@ -186,243 +195,154 @@ fun BookshelfScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val isGrid = settings.bookshelfViewTypeAll == "GRID"
             val currentViewType = settings.bookshelfViewTypeAll
-            val sortLabel = when (settings.bookshelfSortType) {
-                0 -> "最近読んだ順"
-                1 -> "タイトル順"
-                2 -> "追加日時順"
-                3 -> "ファイルサイズ順"
-                4 -> "進捗率順"
-                5 -> "著者名順"
-                6 -> "読書日時が古い順"
-                else -> "最近読んだ順"
-            }
 
             if (uiState.folders.isEmpty() && uiState.books.isEmpty()) {
                 if (uiState.isLoading) {
                     BookshelfSkeletonLoader(currentViewType = currentViewType)
                 } else {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.outlineVariant
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text("書籍がありません", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "設定 > ライブラリ同期 からフォルダを追加して\n書籍を同期してください",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            when {
+                                uiState.allBooks.isEmpty() && uiState.allFolders.isEmpty() -> {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.LibraryBooks,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(56.dp),
+                                        tint = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    Button(onClick = onNavigateToSync) {
+                                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("同期フォルダを追加")
+                                    }
+                                }
+                                currentFolderId != null -> {
+                                    Icon(
+                                        imageVector = Icons.Default.FolderOpen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(56.dp),
+                                        tint = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    OutlinedButton(onClick = { showCreateFolderDialog = true }) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("フォルダを作成")
+                                    }
+                                }
+                                else -> {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterListOff,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(56.dp),
+                                        tint = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                    OutlinedButton(onClick = { viewModel.resetFilters() }) {
+                                        Text("フィルタを解除")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             } else {
-                if (currentViewType == "GRID") {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = settings.bookshelfCardSize.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // 1. Last Read Hero Section (PocketBook style)
-                        if (currentFolderId == null && uiState.searchQuery.isBlank() && uiState.lastReadBook != null) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                LastOpenedBookHero(
-                                    book = uiState.lastReadBook!!,
-                                    onClick = { onBookClick(uiState.lastReadBook!!.id) },
-                                    onHistoryClick = onNavigateToHistory
+                val gridColumns = if (!isGrid) {
+                    GridCells.Fixed(1)
+                } else if (settings.bookshelfGridColumns in 2..6) {
+                    GridCells.Fixed(settings.bookshelfGridColumns)
+                } else {
+                    GridCells.Adaptive(minSize = settings.bookshelfCardSize.coerceIn(72, 240).dp)
+                }
+
+                val lastBook = uiState.lastReadBook
+
+                LazyVerticalGrid(
+                    columns = gridColumns,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isGrid) 14.dp else 12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (currentFolderId == null && lastBook != null) {
+                        item(key = "hero_last_read", contentType = "hero", span = { GridItemSpan(maxLineSpan) }) {
+                            LastOpenedBookHero(
+                                book = lastBook,
+                                showFormatBadge = hasMixedFormats,
+                                onClick = { onBookClick(lastBook.id) },
+                                onHistoryClick = onNavigateToHistory
+                            )
+                        }
+                    }
+
+                    if (currentFolderId == null && uiState.favoriteBooks.isNotEmpty()) {
+                        item(key = "favorites_section", contentType = "favorites", span = { GridItemSpan(maxLineSpan) }) {
+                            FavoriteBooksSection(
+                                books = uiState.favoriteBooks,
+                                onBookClick = onBookClick,
+                                onBookLongClick = { historyDialogBookId = it.id }
+                            )
+                        }
+                    }
+
+                    if (uiState.folders.isNotEmpty()) {
+                        item(key = "folders_header", contentType = "section_header", span = { GridItemSpan(maxLineSpan) }) {
+                            CollapsibleSectionHeader(
+                                title = "フォルダ (${uiState.folders.size})",
+                                collapsed = uiState.isFoldersCollapsed,
+                                contentDescription = if (uiState.isFoldersCollapsed) "フォルダを展開" else "フォルダを折りたたむ",
+                                onClick = { viewModel.toggleFoldersCollapsed() }
+                            )
+                        }
+                        if (!uiState.isFoldersCollapsed) {
+                            gridItems(
+                                items = uiState.folders,
+                                key = { "folder_${it.id}" },
+                                contentType = { "folder" },
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) { folder ->
+                                FolderStackItem(
+                                    folder = folder,
+                                    covers = uiState.folderCovers[folder.id].orEmpty(),
+                                    onClick = { viewModel.selectFolder(folder.id) }
                                 )
                             }
                         }
-
-                        // 2. Favorites Pinned Section (Horizontal Scroll)
-                        if (currentFolderId == null && uiState.searchQuery.isBlank() && uiState.favoriteBooks.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                FavoriteBooksSection(
-                                    books = uiState.favoriteBooks,
-                                    onBookClick = onBookClick,
-                                    onBookLongClick = { historyDialogBook = it }
-                                )
-                            }
+                        item(key = "folders_divider", contentType = "divider", span = { GridItemSpan(maxLineSpan) }) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         }
+                    }
 
-                        // 3. Folders Section
-                        if (uiState.folders.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable { viewModel.toggleFoldersCollapsed() }
-                                        .padding(vertical = 6.dp, horizontal = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "フォルダ (${uiState.folders.size})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Icon(
-                                        imageVector = if (uiState.isFoldersCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "フォルダ折りたたみ切替",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (!uiState.isFoldersCollapsed) {
-                                gridItems(uiState.folders, key = { "folder_${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { folder ->
-                                    FolderStackItem(
-                                        folder = folder,
-                                        allBooks = uiState.allBooks,
-                                        allFolders = uiState.allFolders,
-                                        onClick = { viewModel.selectFolder(folder.id) }
-                                    )
-                                }
-                            }
-                            item(span = { GridItemSpan(maxLineSpan) }) { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
+                    if (uiState.books.isNotEmpty()) {
+                        item(key = "books_header", contentType = "section_header", span = { GridItemSpan(maxLineSpan) }) {
+                            CollapsibleSectionHeader(
+                                title = "本棚 (${uiState.books.size}冊)",
+                                collapsed = uiState.isBooksCollapsed,
+                                contentDescription = if (uiState.isBooksCollapsed) "本棚を展開" else "本棚を折りたたむ",
+                                onClick = { viewModel.toggleBooksCollapsed() }
+                            )
                         }
-
-                        // 4. Main Books Section
-                        if (uiState.books.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable { viewModel.toggleBooksCollapsed() }
-                                        .padding(vertical = 6.dp, horizontal = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "本棚 (${uiState.books.size}冊)",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Icon(
-                                        imageVector = if (uiState.isBooksCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "書籍折りたたみ切替",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (!uiState.isBooksCollapsed) {
-                                gridItems(uiState.books, key = { "book_${it.id}" }) { book ->
+                        if (!uiState.isBooksCollapsed) {
+                            gridItems(
+                                items = uiState.books,
+                                key = { "book_${it.id}" },
+                                contentType = { if (isGrid) "book_grid" else "book_list" }
+                            ) { book ->
+                                if (isGrid) {
                                     BookCardItem(
                                         book = book,
                                         onClick = { onBookClick(book.id) },
-                                        onLongClick = { historyDialogBook = book }
+                                        onLongClick = { historyDialogBookId = book.id }
                                     )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // 1. Last Read Hero Section
-                        if (currentFolderId == null && uiState.searchQuery.isBlank() && uiState.lastReadBook != null) {
-                            item {
-                                LastOpenedBookHero(
-                                    book = uiState.lastReadBook!!,
-                                    onClick = { onBookClick(uiState.lastReadBook!!.id) },
-                                    onHistoryClick = onNavigateToHistory
-                                )
-                            }
-                        }
-
-                        // 2. Favorites Pinned Section
-                        if (currentFolderId == null && uiState.searchQuery.isBlank() && uiState.favoriteBooks.isNotEmpty()) {
-                            item {
-                                FavoriteBooksSection(
-                                    books = uiState.favoriteBooks,
-                                    onBookClick = onBookClick,
-                                    onBookLongClick = { historyDialogBook = it }
-                                )
-                            }
-                        }
-
-                        // 3. Folders Section
-                        if (uiState.folders.isNotEmpty()) {
-                            item {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable { viewModel.toggleFoldersCollapsed() }
-                                        .padding(vertical = 6.dp, horizontal = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "フォルダ (${uiState.folders.size})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Icon(
-                                        imageVector = if (uiState.isFoldersCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "フォルダ折りたたみ切替",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (!uiState.isFoldersCollapsed) {
-                                items(uiState.folders, key = { "folder_${it.id}" }) { folder ->
-                                    FolderStackItem(
-                                        folder = folder,
-                                        allBooks = uiState.allBooks,
-                                        allFolders = uiState.allFolders,
-                                        onClick = { viewModel.selectFolder(folder.id) }
-                                    )
-                                }
-                            }
-                            item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
-                        }
-
-                        // 4. Main Books Section
-                        if (uiState.books.isNotEmpty()) {
-                            item {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable { viewModel.toggleBooksCollapsed() }
-                                        .padding(vertical = 6.dp, horizontal = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "本棚 (${uiState.books.size}冊)",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Icon(
-                                        imageVector = if (uiState.isBooksCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "書籍折りたたみ切替",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (!uiState.isBooksCollapsed) {
-                                items(uiState.books, key = { "book_${it.id}" }) { book ->
+                                } else {
                                     BookStackItem(
                                         book = book,
+                                        showFormatBadge = hasMixedFormats,
                                         onClick = { onBookClick(book.id) },
-                                        onLongClick = { historyDialogBook = book }
+                                        onLongClick = { historyDialogBookId = book.id }
                                     )
                                 }
                             }
@@ -433,32 +353,47 @@ fun BookshelfScreen(
         }
     }
 
-    // ─── 読書履歴ダイアログ（長押しで表示）───
-    historyDialogBook?.let { book ->
-        val progressPercent = if (book.totalChapters > 0)
-            (book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() * 100).toInt()
-        else 0
+    if (showFilterDialog) {
+        BookshelfFilterSortDialog(
+            settings = settings,
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { showFilterDialog = false }
+        )
+    }
 
-        val lastReadText = if (book.lastReadAt > 0) {
-            SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN).format(Date(book.lastReadAt))
-        } else "未読"
-
-        val finishedText = book.finishedAt?.let {
-            SimpleDateFormat("yyyy/MM/dd", Locale.JAPAN).format(Date(it))
+    // ─── 書籍詳細・操作ダイアログ（長押しで表示）───
+    val activeDialogBook = historyDialogBookId?.let { id -> uiState.allBooks.find { it.id == id } }
+    if (activeDialogBook != null) {
+        val progressPercent = activeDialogBook.progressPercent
+        val lastReadText = remember(activeDialogBook.lastReadAt) {
+            if (activeDialogBook.lastReadAt > 0) {
+                Instant.ofEpochMilli(activeDialogBook.lastReadAt)
+                    .atZone(ZoneId.systemDefault())
+                    .format(BOOK_DATE_TIME_FORMATTER)
+            } else {
+                "未読"
+            }
         }
 
-        var tagsInput by remember(book.id) { mutableStateOf(book.tags) }
-        var encodingInput by remember(book.id) { mutableStateOf(book.encoding ?: "") }
-        val onDismiss = {
-            viewModel.updateBook(book.copy(
-                tags = tagsInput,
-                encoding = encodingInput.ifBlank { null }
-            ))
-            historyDialogBook = null
+        var tagsInput by remember(activeDialogBook.id) { mutableStateOf(activeDialogBook.tags) }
+        var encodingInput by remember(activeDialogBook.id) { mutableStateOf(activeDialogBook.encoding ?: "") }
+
+        val saveAndClose = {
+            val nextEncoding = encodingInput.ifBlank { null }
+            if (tagsInput != activeDialogBook.tags || nextEncoding != activeDialogBook.encoding) {
+                viewModel.updateBook(
+                    activeDialogBook.copy(
+                        tags = tagsInput,
+                        encoding = nextEncoding
+                    )
+                )
+            }
+            historyDialogBookId = null
         }
 
         AlertDialog(
-            onDismissRequest = onDismiss,
+            onDismissRequest = saveAndClose,
             shape = MaterialTheme.shapes.large,
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 0.dp,
@@ -469,17 +404,20 @@ fun BookshelfScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "書籍の詳細",
+                        text = activeDialogBook.title,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
+                    IconButton(onClick = saveAndClose, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "閉じる",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -489,72 +427,73 @@ fun BookshelfScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Cover & Core Info Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Top
                     ) {
-                        // Cover preview
-                        Box(
-                            modifier = Modifier
-                                .width(60.dp)
-                                .height(86.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)), RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            DynamicBookCover(
-                                title = book.title,
-                                coverImagePath = book.coverImagePath,
-                                modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 8.dp,
-                                fontSize = 18.sp
-                            )
-                        }
+                        DynamicBookCover(
+                            title = activeDialogBook.title,
+                            coverImagePath = activeDialogBook.coverImagePath,
+                            modifier = Modifier.size(width = 60.dp, height = 86.dp),
+                            cornerRadius = 8.dp,
+                            fontSize = 18.sp
+                        )
 
                         Spacer(modifier = Modifier.width(12.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = book.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                lineHeight = 18.sp,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = if (book.author.isNotBlank()) "著者: ${book.author}" else "著者: 不明",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            // Format chip
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (activeDialogBook.author.isNotBlank() &&
+                                !activeDialogBook.author.equals("Unknown", ignoreCase = true) &&
+                                !activeDialogBook.author.equals("Unknown Author", ignoreCase = true)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = activeDialogBook.author,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "小説 (EPUB)",
+                                    text = if (activeDialogBook.formatType == BookFormat.CBZ) "コミック" else "小説",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(4.dp))
-                                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)), RoundedCornerShape(4.dp))
+                                        .border(
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                                            RoundedCornerShape(4.dp)
+                                        )
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
                     }
 
-                    // Bento Grid Metadata Table
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)), RoundedCornerShape(8.dp))
+                            .border(
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                RoundedCornerShape(8.dp)
+                            )
                             .padding(10.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -563,10 +502,15 @@ fun BookshelfScreen(
                                     Text("進捗率", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${progressPercent}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            "${progressPercent}%",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         LinearProgressIndicator(
-                                            progress = { if (book.totalChapters > 0) book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() else 0f },
+                                            progress = { activeDialogBook.progressFraction },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(4.dp)
@@ -580,64 +524,83 @@ fun BookshelfScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("最終閲覧", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text(lastReadText, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        lastReadText,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("総章数", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("章", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text("${book.currentChapterIndex + 1} / ${book.totalChapters} 話", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    val chapterLabel = if (activeDialogBook.totalChapters > 0) {
+                                        "${(activeDialogBook.currentChapterIndex + 1).coerceAtMost(activeDialogBook.totalChapters)} / ${activeDialogBook.totalChapters}"
+                                    } else {
+                                        "-"
+                                    }
+                                    Text(
+                                        chapterLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("読書状態", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = when (book.readStatus) {
+                                        text = when (activeDialogBook.readStatus) {
                                             ReadStatus.UNREAD -> "未読"
                                             ReadStatus.READING -> "読書中"
                                             ReadStatus.COMPLETED -> "読了"
                                         },
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (book.readStatus == ReadStatus.READING) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        color = if (activeDialogBook.readStatus == ReadStatus.READING) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("お気に入り", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    var isFav by remember(book.id) { mutableStateOf(book.isFavorite) }
-                                    Icon(
-                                        imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
-                                        contentDescription = null,
-                                        tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable {
-                                                viewModel.toggleFavorite(book)
-                                                isFav = !isFav
-                                            }
-                                    )
+                                    IconButton(
+                                        onClick = { viewModel.toggleFavorite(activeDialogBook) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (activeDialogBook.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                            contentDescription = if (activeDialogBook.isFavorite) "お気に入り解除" else "お気に入り登録",
+                                            tint = if (activeDialogBook.isFavorite) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // Encoding settings
                     EncodingDropdown(
                         currentValue = encodingInput,
                         onValueChange = { encodingInput = it }
                     )
 
-                    // Tag editor
                     OutlinedTextField(
                         value = tagsInput,
                         onValueChange = { tagsInput = it },
-                        label = { Text("カスタムタグ (カンマ区切り)", fontSize = 11.sp) },
+                        label = { Text("タグ", fontSize = 11.sp) },
+                        placeholder = { Text("SF, 長編", fontSize = 12.sp) },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.fillMaxWidth(),
@@ -653,54 +616,55 @@ fun BookshelfScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Play / Continue button (Filled, White background, black text)
                     Button(
                         onClick = {
-                            onDismiss()
-                            onBookClick(book.id)
+                            saveAndClose()
+                            onBookClick(activeDialogBook.id)
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth().height(36.dp)
+                        modifier = Modifier.fillMaxWidth().height(38.dp)
                     ) {
                         Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("読書を再開", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (activeDialogBook.readStatus == ReadStatus.UNREAD) "読み始める" else "読書を再開",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Clear history button
-                        if (book.lastReadAt > 0 || book.readStatus != ReadStatus.UNREAD) {
+                        if (activeDialogBook.lastReadAt > 0 || activeDialogBook.readStatus != ReadStatus.UNREAD) {
                             OutlinedButton(
                                 onClick = {
-                                    viewModel.clearReadingHistory(book)
-                                    onDismiss()
+                                    viewModel.clearReadingHistory(activeDialogBook)
+                                    historyDialogBookId = null
                                 },
                                 shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.weight(1f).height(36.dp),
+                                modifier = Modifier.weight(1f).height(38.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
                             ) {
                                 Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("履歴消去", fontSize = 11.sp)
+                                Text("履歴を消去", fontSize = 11.sp)
                             }
                         }
 
-                        // Delete button
                         OutlinedButton(
                             onClick = {
-                                bookToDelete = book
-                                onDismiss()
+                                bookToDelete = activeDialogBook
+                                historyDialogBookId = null
                             },
                             shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.weight(1f).height(36.dp),
+                            modifier = Modifier.weight(1f).height(38.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
@@ -716,13 +680,44 @@ fun BookshelfScreen(
     }
 
     // ─── 削除確認ダイアログ ───
-    if (bookToDelete != null) {
-        val targetBook = bookToDelete!!
+    bookToDelete?.let { targetBook ->
         AlertDialog(
             onDismissRequest = { bookToDelete = null },
-            title = { Text("本棚から削除", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    text = "「${targetBook.title}」を削除",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             text = {
-                Text("「${targetBook.title}」を本棚から削除しますか？\n\n※端末内のファイルおよび読書履歴・しおりも削除されます。")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text("本棚の登録と読書データが削除されます", fontSize = 13.sp)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text("端末の元ファイルは残ります", fontSize = 13.sp)
+                    }
+                }
             },
             confirmButton = {
                 Button(
@@ -735,7 +730,7 @@ fun BookshelfScreen(
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
                 ) {
-                    Text("削除")
+                    Text("本を削除")
                 }
             },
             dismissButton = {
@@ -746,11 +741,11 @@ fun BookshelfScreen(
         )
     }
 
-    // フォルダ作成ダイアログ
+    // ─── フォルダ作成ダイアログ ───
     if (showCreateFolderDialog) {
         AlertDialog(
             onDismissRequest = { showCreateFolderDialog = false; folderNameInput = "" },
-            title = { Text("新規フォルダ作成") },
+            title = { Text("フォルダを作成") },
             text = {
                 TextField(
                     value = folderNameInput,
@@ -761,17 +756,55 @@ fun BookshelfScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    if (folderNameInput.isNotBlank()) {
-                        viewModel.createFolder(folderNameInput)
-                        showCreateFolderDialog = false
-                        folderNameInput = ""
+                Button(
+                    enabled = folderNameInput.isNotBlank(),
+                    onClick = {
+                        val trimmed = folderNameInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            viewModel.createFolder(trimmed)
+                            showCreateFolderDialog = false
+                            folderNameInput = ""
+                        }
                     }
-                }) { Text("作成") }
+                ) {
+                    Text("フォルダを作成")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateFolderDialog = false; folderNameInput = "" }) { Text("キャンセル") }
+                TextButton(onClick = { showCreateFolderDialog = false; folderNameInput = "" }) {
+                    Text("キャンセル")
+                }
             }
+        )
+    }
+}
+
+@Composable
+private fun CollapsibleSectionHeader(
+    title: String,
+    collapsed: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Icon(
+            imageVector = if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -782,21 +815,21 @@ fun BookshelfScreen(
 @Composable
 fun LastOpenedBookHero(
     book: Book,
+    showFormatBadge: Boolean,
     onClick: () -> Unit,
     onHistoryClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val progressFraction = if (book.totalChapters > 0)
-        book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() else 0f
-    val progressPercent = (progressFraction * 100).toInt()
+    val progressFraction = book.progressFraction
+    val progressPercent = book.progressPercent
 
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp, horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = "最後に読んだ本",
@@ -804,16 +837,26 @@ fun LastOpenedBookHero(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Text(
-                text = "履歴 ⟩",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
                     .clickable(onClick = onHistoryClick)
                     .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
+            ) {
+                Text(
+                    text = "履歴",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -838,9 +881,8 @@ fun LastOpenedBookHero(
                 DynamicBookCover(
                     title = book.title,
                     coverImagePath = book.coverImagePath,
-                    modifier = Modifier
-                        .size(width = 68.dp, height = 96.dp)
-                        .clip(RoundedCornerShape(6.dp)),
+                    modifier = Modifier.size(width = 68.dp, height = 96.dp),
+                    cornerRadius = 6.dp,
                     fontSize = 20.sp
                 )
 
@@ -856,14 +898,19 @@ fun LastOpenedBookHero(
                         overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (book.author.isNotBlank()) book.author else "作者不明",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (book.author.isNotBlank() &&
+                        !book.author.equals("Unknown", ignoreCase = true) &&
+                        !book.author.equals("Unknown Author", ignoreCase = true)
+                    ) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = book.author,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -872,18 +919,20 @@ fun LastOpenedBookHero(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                        ) {
-                            Text(
-                                text = "小説",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                        if (showFormatBadge) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            ) {
+                                Text(
+                                    text = if (book.formatType == BookFormat.CBZ) "コミック" else "小説",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
 
                         LinearProgressIndicator(
@@ -937,10 +986,14 @@ fun FavoriteBooksSection(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        androidx.compose.foundation.lazy.LazyRow(
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(books, key = { "fav_${it.id}" }) { book ->
+            items(
+                items = books,
+                key = { "fav_${it.id}" },
+                contentType = { "favorite_book" }
+            ) { book ->
                 FavoriteBookCard(
                     book = book,
                     onClick = { onBookClick(book.id) },
@@ -959,9 +1012,10 @@ fun FavoriteBookCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val progressFraction = if (book.totalChapters > 0)
-        book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() else 0f
-    val progressPercent = (progressFraction * 100).toInt()
+    val progressPercent = book.progressPercent
+    val hasAuthor = book.author.isNotBlank() &&
+        !book.author.equals("Unknown", ignoreCase = true) &&
+        !book.author.equals("Unknown Author", ignoreCase = true)
 
     Card(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
@@ -1019,17 +1073,19 @@ fun FavoriteBookCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = if (hasAuthor) Arrangement.SpaceBetween else Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (book.author.isNotBlank()) book.author else "作者不明",
-                        fontSize = 9.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                    if (hasAuthor) {
+                        Text(
+                            text = book.author,
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Text(
                         text = "$progressPercent%",
                         fontSize = 9.sp,
@@ -1043,44 +1099,23 @@ fun FavoriteBookCard(
 }
 
 // ─────────────────────────────────────
-// 読書履歴ダイアログ用 情報行
-// ─────────────────────────────────────
-@Composable
-private fun HistoryInfoRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "$label：",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(72.dp)
-        )
-        Text(text = value, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-// ─────────────────────────────────────
 // フォルダアイテム
 // ─────────────────────────────────────
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FolderStackItem(
     folder: Folder,
-    allBooks: List<Book> = emptyList(),
-    allFolders: List<Folder> = emptyList(),
+    covers: List<String>,
     onClick: () -> Unit
 ) {
-    val covers = remember(folder.id, allBooks, allFolders) {
-        getFolderCovers(folder.id, allBooks, allFolders)
-    }
-
     Card(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
+            .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick),
-        shape = MaterialTheme.shapes.small
+        shape = MaterialTheme.shapes.medium
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1098,10 +1133,10 @@ fun FolderStackItem(
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.Default.KeyboardArrowRight,
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -1114,12 +1149,15 @@ fun FolderStackItem(
 @Composable
 fun BookStackItem(
     book: Book,
+    showFormatBadge: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val progressFraction = if (book.totalChapters > 0)
-        book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() else 0f
-    val progressPercent = (progressFraction * 100).toInt()
+    val progressFraction = book.progressFraction
+    val progressPercent = book.progressPercent
+    val hasAuthor = book.author.isNotBlank() &&
+        !book.author.equals("Unknown", ignoreCase = true) &&
+        !book.author.equals("Unknown Author", ignoreCase = true)
 
     Card(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
@@ -1136,7 +1174,6 @@ fun BookStackItem(
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Generated / Loaded Cover
             DynamicBookCover(
                 title = book.title,
                 coverImagePath = book.coverImagePath,
@@ -1147,7 +1184,6 @@ fun BookStackItem(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Details
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -1162,39 +1198,44 @@ fun BookStackItem(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (book.author.isNotBlank()) book.author else "作者不明",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "小説",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                RoundedCornerShape(4.dp)
+                if (hasAuthor || showFormatBadge) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (hasAuthor) {
+                            Text(
+                                text = book.author,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            .border(
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                                RoundedCornerShape(4.dp)
+                        }
+                        if (showFormatBadge) {
+                            Text(
+                                text = if (book.formatType == BookFormat.CBZ) "コミック" else "小説",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .background(
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .border(
+                                        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
                             )
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(5.dp))
 
-                // Progress Info Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1217,7 +1258,7 @@ fun BookStackItem(
                     )
                     if (book.totalChapters > 0) {
                         Text(
-                            text = "${book.currentChapterIndex + 1}/${book.totalChapters}",
+                            text = "${(book.currentChapterIndex + 1).coerceAtMost(book.totalChapters)}/${book.totalChapters}",
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1238,9 +1279,11 @@ fun BookCardItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val progressFraction = if (book.totalChapters > 0)
-        book.currentChapterIndex.toFloat() / book.totalChapters.toFloat() else 0f
-    val progressPercent = (progressFraction * 100).toInt()
+    val progressFraction = book.progressFraction
+    val progressPercent = book.progressPercent
+    val hasAuthor = book.author.isNotBlank() &&
+        !book.author.equals("Unknown", ignoreCase = true) &&
+        !book.author.equals("Unknown Author", ignoreCase = true)
 
     Card(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
@@ -1297,17 +1340,19 @@ fun BookCardItem(
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = if (hasAuthor) Arrangement.SpaceBetween else Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (book.author.isNotBlank()) book.author else "作者不明",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                    if (hasAuthor) {
+                        Text(
+                            text = book.author,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Text(
                         text = "${progressPercent}%",
                         fontSize = 10.sp,
@@ -1330,122 +1375,69 @@ fun BookCardItem(
     }
 }
 
-/**
- * フォルダ内の書籍（および子フォルダ内の書籍）からプレビュー用の表紙画像パスを最大4件収集する。
- * 【設計意図】
- * 循環参照（フォルダAの子がフォルダBで、フォルダBの子がフォルダAなど）が存在した場合の
- * StackOverflowErrorによるアプリ起動時クラッシュを完全に防止するため、visitedFolderIds による訪問追跡を行います。
- */
-private fun getFolderCovers(
-    folderId: String,
-    allBooks: List<Book>,
-    allFolders: List<Folder>,
-    visitedFolderIds: MutableSet<String> = mutableSetOf()
-): List<String> {
-    if (!visitedFolderIds.add(folderId)) return emptyList()
-    val covers = mutableListOf<String>()
-    allBooks.filter { it.folderId == folderId && !it.coverImagePath.isNullOrBlank() }
-        .mapNotNull { it.coverImagePath }
-        .forEach { path ->
-            val exists = try { File(path).exists() } catch (_: Exception) { false }
-            if (exists && covers.size < 4 && !covers.contains(path)) covers.add(path)
-        }
-    
-    if (covers.size < 4) {
-        val subfolders = allFolders.filter { it.parentFolderId == folderId }
-        for (sub in subfolders) {
-            val subCovers = getFolderCovers(sub.id, allBooks, allFolders, visitedFolderIds)
-            for (c in subCovers) {
-                if (covers.size < 4 && !covers.contains(c)) covers.add(c)
-            }
-        }
+@Composable
+private fun FolderCoverImage(path: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val request = remember(path, context) {
+        ImageRequest.Builder(context)
+            .data(File(path))
+            .crossfade(true)
+            .build()
     }
-    return covers
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+    )
 }
 
 @Composable
 fun FolderCoverPreview(covers: List<String>, modifier: Modifier = Modifier.size(44.dp)) {
+    val shape = RoundedCornerShape(8.dp)
     if (covers.isEmpty()) {
         Box(
             modifier = modifier
-                .clip(RectangleShape)
+                .clip(shape)
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Home,
+                imageVector = Icons.Default.Folder,
                 contentDescription = "フォルダ",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(24.dp)
             )
         }
     } else {
         Box(
             modifier = modifier
-                .clip(RectangleShape)
+                .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            val count = covers.size.coerceAtMost(4)
-            if (count == 1) {
-                AsyncImage(
-                    model = File(covers[0]),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else if (count == 2) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = File(covers[0]),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
+            when (covers.size.coerceAtMost(4)) {
+                1 -> FolderCoverImage(covers[0], Modifier.fillMaxSize())
+                2 -> Row(modifier = Modifier.fillMaxSize()) {
+                    FolderCoverImage(covers[0], Modifier.weight(1f).fillMaxHeight())
                     Spacer(modifier = Modifier.width(1.dp))
-                    AsyncImage(
-                        model = File(covers[1]),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
+                    FolderCoverImage(covers[1], Modifier.weight(1f).fillMaxHeight())
                 }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
+                else -> Column(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        AsyncImage(
-                            model = File(covers[0]),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
+                        FolderCoverImage(covers[0], Modifier.weight(1f).fillMaxHeight())
                         Spacer(modifier = Modifier.width(1.dp))
-                        AsyncImage(
-                            model = File(covers[1]),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
+                        FolderCoverImage(covers[1], Modifier.weight(1f).fillMaxHeight())
                     }
                     Spacer(modifier = Modifier.height(1.dp))
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        if (count >= 3) {
-                            AsyncImage(
-                                model = File(covers[2]),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
+                        if (covers.size >= 3) {
+                            FolderCoverImage(covers[2], Modifier.weight(1f).fillMaxHeight())
                         } else {
                             Box(modifier = Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant))
                         }
                         Spacer(modifier = Modifier.width(1.dp))
-                        if (count >= 4) {
-                            AsyncImage(
-                                model = File(covers[3]),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
+                        if (covers.size >= 4) {
+                            FolderCoverImage(covers[3], Modifier.weight(1f).fillMaxHeight())
                         } else {
                             Box(modifier = Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant))
                         }
@@ -1459,34 +1451,35 @@ fun FolderCoverPreview(covers: List<String>, modifier: Modifier = Modifier.size(
 // ─────────────────────────────────────
 // 文字エンコード選択ドロップダウン
 // ─────────────────────────────────────
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EncodingDropdown(
     currentValue: String,
     onValueChange: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val options = listOf(
-        "" to "自動検出 (デフォルト)",
-        "UTF-8" to "UTF-8",
-        "Shift_JIS" to "Shift_JIS",
-        "EUC-JP" to "EUC-JP",
-        "UTF-16" to "UTF-16"
-    )
-    Box(modifier = Modifier.fillMaxWidth()) {
+    val selectedLabel = ENCODING_OPTIONS.firstOrNull { it.first == currentValue }?.second ?: currentValue
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth()
+    ) {
         OutlinedTextField(
-            value = options.firstOrNull { it.first == currentValue }?.second ?: currentValue,
+            value = selectedLabel,
             onValueChange = {},
             readOnly = true,
-            label = { Text("文字エンコード設定", fontSize = 11.sp) },
-            trailingIcon = {
-                IconButton(onClick = { expanded = true }) {
-                    Icon(imageVector = Icons.Default.KeyboardArrowDown, contentDescription = null)
-                }
-            },
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true }
+            label = { Text("文字コード", fontSize = 11.sp) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor()
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (valStr, label) ->
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            ENCODING_OPTIONS.forEach { (valStr, label) ->
                 DropdownMenuItem(
                     text = { Text(label) },
                     onClick = {
@@ -1520,31 +1513,36 @@ fun BookshelfFilterSortDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("本棚のソート・フィルタ") },
+        shape = RoundedCornerShape(16.dp),
+        title = { Text("並べ替え・絞り込み") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // ソート設定
-                Text("表示順序", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DropdownSettingRow(
                     title = "並べ替え",
                     currentLabel = when (settings.bookshelfSortType) {
-                        1 -> "タイトル順"
-                        2 -> "新着順 (取り込み順)"
-                        else -> "読書履歴順 (最後に読んだ順)"
+                        1 -> "タイトル昇順"
+                        2 -> "タイトル降順"
+                        3 -> "追加日順"
+                        4 -> "ファイルサイズ順"
+                        5 -> "進捗率順"
+                        6 -> "著者名順"
+                        else -> "最近読んだ順"
                     },
                     options = listOf(
-                        "読書履歴順 (最後に読んだ順)" to { viewModel.updateSettings(settings.copy(bookshelfSortType = 0)) },
-                        "タイトル順" to { viewModel.updateSettings(settings.copy(bookshelfSortType = 1)) },
-                        "新着順 (取り込み順)" to { viewModel.updateSettings(settings.copy(bookshelfSortType = 2)) }
+                        "最近読んだ順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 0) } },
+                        "タイトル昇順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 1) } },
+                        "タイトル降順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 2) } },
+                        "追加日順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 3) } },
+                        "ファイルサイズ順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 4) } },
+                        "進捗率順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 5) } },
+                        "著者名順" to { viewModel.updateSettings { it.copy(bookshelfSortType = 6) } }
                     )
                 )
 
                 HorizontalDivider()
 
-                // 進捗・状態フィルタ
-                Text("読書状態フィルタ", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 DropdownSettingRow(
-                    title = "ステータス",
+                    title = "読書状態",
                     currentLabel = when (settings.bookshelfStatusFilter) {
                         "UNREAD" -> "未読"
                         "READING" -> "読書中"
@@ -1552,24 +1550,22 @@ fun BookshelfFilterSortDialog(
                         else -> "すべて"
                     },
                     options = listOf(
-                        "すべて" to { viewModel.updateSettings(settings.copy(bookshelfStatusFilter = "ALL")) },
-                        "未読" to { viewModel.updateSettings(settings.copy(bookshelfStatusFilter = "UNREAD")) },
-                        "読書中" to { viewModel.updateSettings(settings.copy(bookshelfStatusFilter = "READING")) },
-                        "読了" to { viewModel.updateSettings(settings.copy(bookshelfStatusFilter = "COMPLETED")) }
+                        "すべて" to { viewModel.updateSettings { it.copy(bookshelfStatusFilter = "ALL") } },
+                        "未読" to { viewModel.updateSettings { it.copy(bookshelfStatusFilter = "UNREAD") } },
+                        "読書中" to { viewModel.updateSettings { it.copy(bookshelfStatusFilter = "READING") } },
+                        "読了" to { viewModel.updateSettings { it.copy(bookshelfStatusFilter = "COMPLETED") } }
                     )
                 )
 
                 HorizontalDivider()
 
-                // タグフィルタ
-                Text("タグフィルタ", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 DropdownSettingRow(
-                    title = "カスタムタグ",
+                    title = "タグ",
                     currentLabel = if (settings.bookshelfTagFilter == "ALL") "すべて" else settings.bookshelfTagFilter,
                     options = buildList {
-                        add("すべて" to { viewModel.updateSettings(settings.copy(bookshelfTagFilter = "ALL")) })
+                        add("すべて" to { viewModel.updateSettings { it.copy(bookshelfTagFilter = "ALL") } })
                         allTags.forEach { tag ->
-                            add(tag to { viewModel.updateSettings(settings.copy(bookshelfTagFilter = tag)) })
+                            add(tag to { viewModel.updateSettings { it.copy(bookshelfTagFilter = tag) } })
                         }
                     }
                 )
@@ -1579,8 +1575,7 @@ fun BookshelfFilterSortDialog(
             TextButton(onClick = onDismiss) {
                 Text("閉じる")
             }
-        },
-        shape = RectangleShape
+        }
     )
 }
 
@@ -1611,13 +1606,13 @@ fun BookshelfSkeletonLoader(currentViewType: String, modifier: Modifier = Modifi
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = modifier.fillMaxSize().alpha(alpha)
+            modifier = modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }
         ) {
-            items(12) {
+            items(12, key = { "skel_grid_$it" }, contentType = { "skeleton_grid" }) {
                 Box(
                     modifier = Modifier
                         .aspectRatio(0.71f)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
                 )
             }
         }
@@ -1625,22 +1620,22 @@ fun BookshelfSkeletonLoader(currentViewType: String, modifier: Modifier = Modifi
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = modifier.fillMaxSize().alpha(alpha)
+            modifier = modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }
         ) {
-            items(8) {
+            items(8, key = { "skel_list_$it" }, contentType = { "skeleton_list" }) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(72.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                    Box(modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)))
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(modifier = Modifier.width(120.dp).height(12.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                        Box(modifier = Modifier.width(80.dp).height(8.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                        Box(modifier = Modifier.width(120.dp).height(12.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp)))
+                        Box(modifier = Modifier.width(80.dp).height(8.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp)))
                     }
                 }
             }

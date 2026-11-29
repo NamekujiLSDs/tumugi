@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">紡</string>
+    <string name="media_sync_service_label">紡 メディア連携</string>
 </resources>
