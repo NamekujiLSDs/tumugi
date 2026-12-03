@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 以降のバックアップと端末間転送。WebDAV のパスワードを含む同期設定は除外する。
+     https://developer.android.com/about/versions/12/backup-restore#xml-changes -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="progress_sync.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="progress_sync.xml" />
+    </device-transfer>
+</data-extraction-rules>

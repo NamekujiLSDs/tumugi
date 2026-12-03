@@ -14,6 +14,7 @@ import cc.namekuji.tumugi.model.CbzBookInfo
 import cc.namekuji.tumugi.model.CbzParser
 import cc.namekuji.tumugi.model.EpubBookInfo
 import cc.namekuji.tumugi.model.EpubParser
+import cc.namekuji.tumugi.sync.ProgressSync
 import cc.namekuji.tumugi.util.TtsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,8 @@ import java.util.UUID
 class ReaderViewModel(
     private val context: Context,
     private val repository: BookRepository,
-    private val appScope: CoroutineScope
+    private val appScope: CoroutineScope,
+    private val sync: ProgressSync
 ) : ViewModel() {
 
     companion object {
@@ -102,6 +104,14 @@ class ReaderViewModel(
     @Volatile
     private var pendingProgress: Triple<String, Int, Float>? = null
 
+    /** 最後にサーバーと合わせた読書位置（章, スクロール）。ここから動いたときだけ送る。 */
+    @Volatile
+    private var syncedPosition: Pair<Int, Float>? = null
+
+    /** ほかの端末の位置へ移ったら増える。CBZ のページ表示を作り直すのに使う（ReaderScreen の key）。 */
+    private val _remoteJumpCount = MutableStateFlow(0)
+    val remoteJumpCount: StateFlow<Int> = _remoteJumpCount.asStateFlow()
+
     private var ttsInitialized = false
     private val ttsManager: TtsManager by lazy {
         ttsInitialized = true
@@ -125,7 +135,7 @@ class ReaderViewModel(
         trackerJob?.cancel()
         trackerJob = null
         lastActiveTime = 0L
-        flushPendingProgress()
+        pushIfMoved(flushPendingProgress())
     }
 
     /**
@@ -138,6 +148,45 @@ class ReaderViewModel(
         lastActiveTime = now
         lastUserInteractionTime = now
         startReadingTracker()
+        pullOnResume()
+    }
+
+    /**
+     * 読書位置が開いたとき（または前回送ったとき）から動いていれば、未送信にしてサーバーへ送る。
+     * 送れなければ ProgressSync の未送信リストに残り、通信が戻ったときに送られる。
+     */
+    private fun pushIfMoved(flushJob: Job?) {
+        val current = _book.value ?: return
+        val position = current.currentChapterIndex to current.scrollPosition
+        if (position == syncedPosition) return
+        syncedPosition = position
+        val saveJob = progressSaveJob
+        appScope.launch {
+            // DB への保存が終わってから送る（ProgressSync は DB の値を送るため）
+            flushJob?.join()
+            saveJob?.join()
+            sync.markDirty(current.id)
+            sync.syncPending()
+        }
+    }
+
+    /**
+     * 開いたままバックグラウンドから戻ったとき、ほかの端末で先まで読んでいればその位置へ移る。
+     * 最初に開いたときは _book がまだ無いので何もしない（loadBook 側で取りに行く）。
+     */
+    private fun pullOnResume() {
+        val opened = _book.value ?: return
+        viewModelScope.launch {
+            val local = repository.getBookById(opened.id) ?: return@launch
+            val synced = sync.syncOnOpen(local)
+            if (synced.lastReadAt <= local.lastReadAt) return@launch // サーバーの方が古い・取れなかった
+            syncedPosition = synced.currentChapterIndex to synced.scrollPosition
+            _book.value = synced
+            when (synced.formatType) {
+                BookFormat.EPUB -> loadEpubChapter(synced.currentChapterIndex, synced.scrollPosition)
+                BookFormat.CBZ -> _remoteJumpCount.update { it + 1 }
+            }
+        }
     }
 
     fun toggleMenu() {
@@ -157,13 +206,16 @@ class ReaderViewModel(
         viewModelScope.launch {
             val rawBook = repository.getBookById(bookId) ?: return@launch
             val internalFile = File(rawBook.filePath)
-            val bookData = if (internalFile.exists()) {
+            val localBook = if (internalFile.exists()) {
                 rawBook
             } else {
                 withContext(Dispatchers.IO) {
                     repository.syncBookFromSource(rawBook) ?: rawBook
                 }
             }
+            // ほかの端末で先まで読んでいれば、その位置から開く（通信できなければ数秒で諦める）
+            val bookData = sync.syncOnOpen(localBook)
+            syncedPosition = bookData.currentChapterIndex to bookData.scrollPosition
             _book.value = bookData
             countedChapters.clear()
 
@@ -357,13 +409,14 @@ class ReaderViewModel(
         repository.updateProgress(bookId, chapterIndex, clampedScroll, status)
     }
 
-    private fun flushPendingProgress() {
-        val snap = pendingProgress ?: return
+    /** 未保存の進捗を DB へ書く。書き込み中の Job を返す（pushIfMoved が終わりを待つため）。 */
+    private fun flushPendingProgress(): Job? {
+        val snap = pendingProgress ?: return null
         pendingProgress = null
         progressSaveJob?.cancel()
-        val latestBook = _book.value ?: return
+        val latestBook = _book.value ?: return null
         val status = computeReadStatus(latestBook, snap.second, snap.third)
-        appScope.launch {
+        return appScope.launch {
             repository.updateProgress(snap.first, snap.second, snap.third, status)
         }
     }
@@ -402,7 +455,7 @@ class ReaderViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        flushPendingProgress()
+        pushIfMoved(flushPendingProgress())
         trackerJob?.cancel()
         if (ttsInitialized) {
             ttsManager.shutdown()

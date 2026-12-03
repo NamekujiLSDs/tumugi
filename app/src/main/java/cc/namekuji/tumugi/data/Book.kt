@@ -50,7 +50,9 @@ data class Book(
     val publisher: String? = null,
     val description: String? = null,
     val fileSize: Long = 0L,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    /** 端末間で同じ本を見分けるキー。WebDAV 上のファイル名になる（sync/ProgressSync.kt の buildKey）。 */
+    val syncKey: String? = null
 ) {
     /**
      * 画面表示用の進捗率（0.0f〜1.0f）を返す。

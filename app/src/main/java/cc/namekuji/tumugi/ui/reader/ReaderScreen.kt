@@ -160,6 +160,7 @@ fun ReaderScreen(
     val currentChapterScrollPos by viewModel.currentChapterScrollPos.collectAsState()
     val showMenu by viewModel.showMenu.collectAsState()
     val isForeground by viewModel.isForeground.collectAsState()
+    val remoteJumpCount by viewModel.remoteJumpCount.collectAsState()
 
     var showRsvpDialog by rememberSaveable { mutableStateOf(false) }
     var showBrightnessDialog by rememberSaveable { mutableStateOf(false) }
@@ -300,17 +301,20 @@ fun ReaderScreen(
                 .padding(top = settings.readerTopMargin.dp, bottom = settings.readerBottomMargin.dp)
         ) {
             if (currentBook.formatType == BookFormat.CBZ) {
-                CbzContentView(
-                    cbzInfo = cbzInfo,
-                    settings = settings,
-                    initialPage = currentBook.currentChapterIndex,
-                    volumeKeyEventFlow = volumeKeyEventFlow,
-                    onPageChanged = { page ->
-                        viewModel.recordUserInteraction()
-                        viewModel.updateProgress(page, 0f)
-                    },
-                    onToggleMenu = { viewModel.toggleMenu() }
-                )
+                // ページ表示は initialPage を最初にしか見ないので、ほかの端末の位置へ移ったときは作り直す
+                key(remoteJumpCount) {
+                    CbzContentView(
+                        cbzInfo = cbzInfo,
+                        settings = settings,
+                        initialPage = currentBook.currentChapterIndex,
+                        volumeKeyEventFlow = volumeKeyEventFlow,
+                        onPageChanged = { page ->
+                            viewModel.recordUserInteraction()
+                            viewModel.updateProgress(page, 0f)
+                        },
+                        onToggleMenu = { viewModel.toggleMenu() }
+                    )
+                }
             } else {
                 EpubContentView(
                     htmlContent = currentHtmlContent,

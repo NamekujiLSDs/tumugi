@@ -55,6 +55,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cc.namekuji.tumugi.data.AppSettings
 import cc.namekuji.tumugi.data.BookRepository
+import cc.namekuji.tumugi.sync.ProgressSync
+import kotlinx.coroutines.CoroutineScope
 import cc.namekuji.tumugi.data.ThemeMode
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfScreen
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfViewModel
@@ -81,6 +83,13 @@ class MainActivity : ComponentActivity() {
     private var isReaderActive = false
     private var isVolumeKeyNavEnabled = false
     private var isAutoScrollActive = false
+
+    /** アプリに戻ってきたとき（プロセスが残っていて onAvailable が来ない場合）にも読書進捗を取りに行く。 */
+    override fun onStart() {
+        super.onStart()
+        val sync: ProgressSync = get()
+        get<CoroutineScope>().launch { sync.syncAll() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

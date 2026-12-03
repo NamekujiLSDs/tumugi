@@ -21,7 +21,9 @@ data class EpubBookInfo(
     val publisher: String? = null,
     val description: String? = null,
     val seriesTitle: String? = null,
-    val seriesNumber: Float? = null
+    val seriesNumber: Float? = null,
+    /** narou-downloader が OPF に書く novel:site と novel:id を "SITE_ID" にしたもの。無ければ null。 */
+    val novelKey: String? = null
 )
 
 @Immutable
@@ -110,6 +112,8 @@ object EpubParser {
         var description: String? = null
         var seriesTitle: String? = null
         var seriesNumber: Float? = null
+        var novelSite: String? = null
+        var novelId: String? = null
         var opfFolder = ""
         var coverPath: String? = null
         val chapters = mutableListOf<EpubChapter>()
@@ -163,6 +167,9 @@ object EpubParser {
                             val numStr = if (content.isNotEmpty()) content else meta.textContent.trim()
                             seriesNumber = numStr.toFloatOrNull()
                         }
+                        // narou-downloader（Epub3Builder.kt の content.opf）が書く作品 ID。更新しても変わらない
+                        if (property == "novel:site") novelSite = meta.textContent.trim().ifEmpty { null }
+                        if (property == "novel:id") novelId = meta.textContent.trim().ifEmpty { null }
                     }
 
                     val manifestMap = mutableMapOf<String, String>()
@@ -283,7 +290,8 @@ object EpubParser {
             title = File(filePath).nameWithoutExtension
         }
 
-        return EpubBookInfo(title, author, opfFolder, chapters, coverPath, publisher, description, seriesTitle, seriesNumber)
+        val novelKey = if (novelSite != null && novelId != null) "${novelSite}_$novelId" else null
+        return EpubBookInfo(title, author, opfFolder, chapters, coverPath, publisher, description, seriesTitle, seriesNumber, novelKey)
     }
 
     private fun firstTagText(doc: Document, localName: String): String? {

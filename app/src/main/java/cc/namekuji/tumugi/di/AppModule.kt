@@ -2,6 +2,7 @@ package cc.namekuji.tumugi.di
 
 import cc.namekuji.tumugi.data.AppDatabase
 import cc.namekuji.tumugi.data.BookRepository
+import cc.namekuji.tumugi.sync.ProgressSync
 import cc.namekuji.tumugi.ui.bookshelf.BookshelfViewModel
 import cc.namekuji.tumugi.ui.reader.ReaderViewModel
 import cc.namekuji.tumugi.ui.settings.SettingsViewModel
@@ -22,9 +23,10 @@ val appModule = module {
     single { get<AppDatabase>().appSettingsDao() }
 
     single { BookRepository(androidContext(), get(), get(), get(), get()) }
+    single { ProgressSync(androidContext(), get()) }
 
     viewModel { BookshelfViewModel(get()) }
     viewModel { SettingsViewModel(get()) }
     viewModel { FolderSyncViewModel(get()) }
-    viewModel { ReaderViewModel(androidContext(), get(), get()) }
+    viewModel { ReaderViewModel(androidContext(), get(), get(), get()) }
 }

@@ -59,6 +59,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
+import cc.namekuji.tumugi.sync.ProgressSync
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -758,6 +764,10 @@ private fun SyncSettingsSection() {
 
     Spacer(modifier = Modifier.height(4.dp))
 
+    ProgressSyncSettings()
+
+    Spacer(modifier = Modifier.height(4.dp))
+
     Card(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)),
@@ -871,6 +881,112 @@ private fun SyncSettingsSection() {
                     }
                 )
             }
+        }
+    }
+}
+
+/**
+ * 読書位置を端末間で共有する WebDAV（Nextcloud など）の接続先。
+ * 保存と接続確認は sync/ProgressSync.kt の config / testConnection。
+ */
+@Composable
+private fun ProgressSyncSettings() {
+    val sync: ProgressSync = koinInject()
+    val scope = rememberCoroutineScope()
+    val saved = remember { sync.config }
+    var url by remember { mutableStateOf(saved?.url.orEmpty()) }
+    var user by remember { mutableStateOf(saved?.user.orEmpty()) }
+    var password by remember { mutableStateOf(saved?.password.orEmpty()) }
+    var isConnected by remember { mutableStateOf(saved != null) }
+    var isTesting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    SectionHeader(title = "読書位置の同期")
+
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text("WebDAV URL", fontSize = 11.sp) },
+        placeholder = { Text("https://example.com/remote.php/dav/files/ユーザー名", fontSize = 12.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = user,
+        onValueChange = { user = it },
+        label = { Text("ユーザー名", fontSize = 11.sp) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        label = { Text("アプリパスワード", fontSize = 11.sp) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = {
+                val config = ProgressSync.Config(url, user, password)
+                isTesting = true
+                error = null
+                scope.launch {
+                    val result = sync.testConnection(config)
+                    isTesting = false
+                    error = result
+                    if (result == null) {
+                        sync.config = config
+                        isConnected = true
+                        sync.syncAll()
+                    }
+                }
+            },
+            enabled = !isTesting && url.isNotBlank(),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(40.dp)
+        ) {
+            if (isTesting) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(imageVector = Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("接続", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+        }
+        if (isConnected) {
+            TextButton(onClick = {
+                sync.config = null
+                isConnected = false
+                error = null
+            }) {
+                Text("接続を解除", fontSize = 12.sp)
+            }
+        }
+    }
+
+    val status = error
+    if (status != null || isConnected) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(
+                imageVector = if (status != null) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = if (status != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (status != null) "接続できません（$status）" else "接続済み",
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

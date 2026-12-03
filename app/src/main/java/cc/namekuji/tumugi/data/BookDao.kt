@@ -48,6 +48,10 @@ interface BookDao {
     @Query("DELETE FROM books")
     suspend fun deleteAllBooks()
 
+    /** 同期キーだけを書き込む。行全体を上書きしないので読書中の進捗保存とぶつからない。 */
+    @Query("UPDATE books SET syncKey = :syncKey WHERE id = :id")
+    suspend fun setSyncKey(id: String, syncKey: String)
+
     @Query("SELECT * FROM books WHERE sourceUri = :sourceUri LIMIT 1")
     suspend fun getBookBySourceUri(sourceUri: String): Book?
 
